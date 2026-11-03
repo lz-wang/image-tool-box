@@ -56,25 +56,39 @@ func (e *NativeError) Error() string {
 // Unwrap 保留原始错误供 errors.Is / errors.As。
 func (e *NativeError) Unwrap() error { return e.Err }
 
-// dependencyMessage 生成依赖缺失的用户指引：优先给出缺失库名，
-// 旧版本故障附带升级与（macOS lcms2 场景下的）临时安装建议。
+// dependencyMessage 生成依赖缺失的用户指引（按当前平台）。
 func dependencyMessage(tool, stderr string) string {
+	return dependencyMessageFor(runtime.GOOS, tool, stderr)
+}
+
+// dependencyMessageFor 生成指定平台下的依赖缺失用户指引：优先给出
+// 缺失库名，并附带修复建议。goos 参数使双平台行为可在任何开发机
+// （含 Linux CI）上确定性测试。
+func dependencyMessageFor(goos, tool, stderr string) string {
 	detail := strings.TrimSpace(stderr)
 	switch {
 	case strings.Contains(detail, "GLIBC_"):
 		return fmt.Sprintf("当前 Linux 运行环境无法满足内置压缩器 %s 的 glibc 依赖；官方 Linux 构建兼容基线为 glibc >= 2.28: %s", tool, detail)
 	case strings.Contains(detail, "dyld"), strings.Contains(detail, "loading shared libraries"):
+		lib := missingLibraryName(detail)
 		message := fmt.Sprintf("%s 缺少运行时动态库依赖: %s", tool, detail)
-		if lib := missingLibraryName(detail); lib != "" {
+		if lib != "" {
 			message = fmt.Sprintf("%s 无法加载动态库 %s: %s", tool, lib, detail)
 		}
-		if runtime.GOOS == "darwin" && strings.Contains(strings.ToLower(missingLibraryName(detail)), "lcms2") {
-			return message + "\n请升级 itb 至修复版本；旧版本临时方案: brew install little-cms2"
-		}
-		return message + "\n请升级 itb 至修复版本"
+		return message + "\n" + dependencyAdvice(goos, lib)
 	default:
-		return fmt.Sprintf("%s 缺少运行时动态库依赖: %s\n请升级 itb 至修复版本", tool, detail)
+		return fmt.Sprintf("%s 缺少运行时动态库依赖: %s\n%s", tool, detail, dependencyAdvice(goos, ""))
 	}
+}
+
+// dependencyAdvice 返回依赖缺失的修复指引：始终建议升级 itb；
+// 仅 macOS 且缺失库为 lcms2 时附 brew 临时安装方案（历史缺陷产物
+// 的具体场景，其他平台/其他库给出该建议反而是误导）。
+func dependencyAdvice(goos, lib string) string {
+	if goos == "darwin" && strings.Contains(strings.ToLower(lib), "lcms2") {
+		return "请升级 itb 至修复版本；旧版本临时方案: brew install little-cms2"
+	}
+	return "请升级 itb 至修复版本"
 }
 
 // missingLibraryName 从 dyld / ld.so 错误输出中提取缺失库的文件名；
