@@ -27,7 +27,7 @@ func TestCommandErrorClassification(t *testing.T) {
 			err:       errors.New("signal: abort trap"),
 			stderr:    "dyld[97306]: Library not loaded: /usr/local/opt/little-cms2/lib/liblcms2.2.dylib\n  Referenced from: /cache/.../pngquant\n  Reason: image not found",
 			wantKind:  NativeErrDependency,
-			wantInMsg: []string{"pngquant", "liblcms2.2.dylib", "升级", "brew install little-cms2"},
+			wantInMsg: []string{"pngquant", "liblcms2.2.dylib", "升级"},
 		},
 		{
 			name:      "dyld symbol not found",
@@ -114,6 +114,72 @@ func TestCommandErrorToolNameFromPath(t *testing.T) {
 	}
 	if native.Stderr != "not a JPEG file" {
 		t.Fatalf("stderr = %q, want preserved raw stderr", native.Stderr)
+	}
+}
+
+// TestDependencyMessagePlatformMatrix 锁定依赖缺失消息的平台差异：
+// brew 临时方案仅出现在 darwin + lcms2 场景；任何平台都必须给出
+// 升级建议。直接驱动 dependencyMessageFor，使双平台行为在任何
+// 开发机（含 Linux CI）上都可验证。
+func TestDependencyMessagePlatformMatrix(t *testing.T) {
+	lcms2Stderr := "dyld[97306]: Library not loaded: /usr/local/opt/little-cms2/lib/liblcms2.2.dylib\n  Reason: image not found"
+	libpngStderr := "dyld[97306]: Library not loaded: /opt/homebrew/opt/libpng/lib/libpng16.16.dylib\n  Reason: image not found"
+	glibcStderr := "pngquant: /lib64/libc.so.6: version `GLIBC_2.28' not found (required by pngquant)"
+
+	tests := []struct {
+		name      string
+		goos      string
+		stderr    string
+		wantIn    []string
+		notIn     string
+	}{
+		{
+			name:   "darwin lcms2 carries brew workaround",
+			goos:   "darwin",
+			stderr: lcms2Stderr,
+			wantIn: []string{"pngquant", "liblcms2.2.dylib", "升级 itb", "brew install little-cms2"},
+		},
+		{
+			name:   "linux lcms2 has upgrade advice only",
+			goos:   "linux",
+			stderr: lcms2Stderr,
+			wantIn: []string{"pngquant", "liblcms2.2.dylib", "升级 itb"},
+			notIn:  "brew install little-cms2",
+		},
+		{
+			name:   "darwin non-lcms2 has upgrade advice only",
+			goos:   "darwin",
+			stderr: libpngStderr,
+			wantIn: []string{"pngquant", "libpng16.16.dylib", "升级 itb"},
+			notIn:  "brew install little-cms2",
+		},
+		{
+			name:   "windows lcms2 has upgrade advice only",
+			goos:   "windows",
+			stderr: lcms2Stderr,
+			wantIn: []string{"升级 itb"},
+			notIn:  "brew install little-cms2",
+		},
+		{
+			name:   "glibc message identical across platforms",
+			goos:   "linux",
+			stderr: glibcStderr,
+			wantIn: []string{"glibc >= 2.28", "GLIBC_2.28"},
+			notIn:  "brew install little-cms2",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			msg := dependencyMessageFor(tt.goos, "pngquant", tt.stderr)
+			for _, want := range tt.wantIn {
+				if !strings.Contains(msg, want) {
+					t.Fatalf("message %q missing %q", msg, want)
+				}
+			}
+			if tt.notIn != "" && strings.Contains(msg, tt.notIn) {
+				t.Fatalf("message %q must not contain %q", msg, tt.notIn)
+			}
+		})
 	}
 }
 
