@@ -717,6 +717,8 @@ stderr 不再重复打印同一错误（非 JSON 模式行为不变：错误文�
 | `E_TARGET_CONFLICT` | 目标对象已存在且与期望状态不一致 |
 | `E_UNSUPPORTED_CAPABILITY` | provider 不支持所需能力 |
 | `E_INCOMPLETE_LIST` | 列举无法可靠继续 |
+| `E_NATIVE_DEPENDENCY` | 内置原生压缩器缺少运行时动态库依赖（dyld 加载失败、glibc 符号缺失）；确定性故障不可重试，消息携带工具名与修复指引 |
+| `E_NATIVE_UNAVAILABLE` | 内置原生压缩器无法启动（架构不匹配、可执行文件不可用）；不可重试 |
 | `E_INTERNAL` | itb 内部错误 |
 
 安全边界：S3 provider 错误只透出 `http_status` 与 `provider_code` 两个字段，

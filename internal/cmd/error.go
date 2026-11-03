@@ -15,6 +15,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"imagetoolbox/internal/barcode"
+	"imagetoolbox/internal/compress"
 	"imagetoolbox/internal/filehash"
 	"imagetoolbox/internal/grayscale"
 	"imagetoolbox/internal/imageio"
@@ -44,6 +45,8 @@ const (
 	CodeTargetConflict        = "E_TARGET_CONFLICT"
 	CodeUnsupportedCapability = "E_UNSUPPORTED_CAPABILITY"
 	CodeIncompleteList        = "E_INCOMPLETE_LIST"
+	CodeNativeDependency      = "E_NATIVE_DEPENDENCY"
+	CodeNativeUnavailable     = "E_NATIVE_UNAVAILABLE"
 	CodeInternal              = "E_INTERNAL"
 )
 
@@ -288,6 +291,19 @@ func classifyError(err error) MachineErrorInfo {
 		info.Code = CodeInvalidArgument
 		info.Message = err.Error()
 		return info
+	}
+
+	// 原生压缩器执行失败的结构化分类：确定性环境故障不可重试，
+	// 消息携带工具名与修复指引（本地工具输出，无凭据风险）。
+	var nativeErr *compress.NativeError
+	if errors.As(err, &nativeErr) {
+		switch nativeErr.Kind {
+		case compress.NativeErrDependency:
+			return MachineErrorInfo{Code: CodeNativeDependency, Message: err.Error()}
+		case compress.NativeErrUnavailable:
+			return MachineErrorInfo{Code: CodeNativeUnavailable, Message: err.Error()}
+		}
+		// NativeErrExecution（普通压缩失败）落入后续通用路径（E_INTERNAL）
 	}
 
 	for _, m := range s3SentinelMapping {

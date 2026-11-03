@@ -731,6 +731,8 @@ Stable error code list:
 | `E_TARGET_CONFLICT` | Target object exists and differs from the expected state |
 | `E_UNSUPPORTED_CAPABILITY` | Provider does not support the required capability |
 | `E_INCOMPLETE_LIST` | Listing could not be continued reliably |
+| `E_NATIVE_DEPENDENCY` | A bundled native compressor is missing a runtime dynamic-library dependency (dyld load failure, missing glibc symbols); deterministic failure, not retryable, the message carries the tool name and a repair hint |
+| `E_NATIVE_UNAVAILABLE` | A bundled native compressor cannot start (architecture mismatch, unusable executable); not retryable |
 | `E_INTERNAL` | itb internal error |
 
 Security boundary: S3 provider errors expose only the `http_status` and

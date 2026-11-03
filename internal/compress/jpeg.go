@@ -64,13 +64,13 @@ func CompressJPEG(opts JPEGOptions) error {
 	// Start both commands before waiting so either process can be terminated if
 	// its pipeline sibling fails.
 	if err := djpegCmd.Start(); err != nil {
-		return commandError(err, djpegStderr.String())
+		return commandError(djpegCmd, err, djpegStderr.String())
 	}
 	if err := cjpegCmd.Start(); err != nil {
 		if stopErr := stopCommand(djpegCmd); stopErr != nil {
-			return fmt.Errorf("%w; terminate djpeg: %v", commandError(err, cjpegStderr.String()), stopErr)
+			return fmt.Errorf("%w; terminate djpeg: %v", commandError(cjpegCmd, err, cjpegStderr.String()), stopErr)
 		}
-		return commandError(err, cjpegStderr.String())
+		return commandError(cjpegCmd, err, cjpegStderr.String())
 	}
 	if err := pipe.Close(); err != nil {
 		if stopErr := stopCommand(cjpegCmd); stopErr != nil {
@@ -84,12 +84,12 @@ func CompressJPEG(opts JPEGOptions) error {
 
 	if err := cjpegCmd.Wait(); err != nil {
 		if stopErr := stopCommand(djpegCmd); stopErr != nil {
-			return fmt.Errorf("%w; terminate djpeg: %v", commandError(err, cjpegStderr.String()), stopErr)
+			return fmt.Errorf("%w; terminate djpeg: %v", commandError(cjpegCmd, err, cjpegStderr.String()), stopErr)
 		}
-		return commandError(err, cjpegStderr.String())
+		return commandError(cjpegCmd, err, cjpegStderr.String())
 	}
 	if err := djpegCmd.Wait(); err != nil {
-		return commandError(err, djpegStderr.String())
+		return commandError(djpegCmd, err, djpegStderr.String())
 	}
 	return nil
 }

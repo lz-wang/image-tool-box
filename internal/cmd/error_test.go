@@ -19,6 +19,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"imagetoolbox/internal/barcode"
+	"imagetoolbox/internal/compress"
 	"imagetoolbox/internal/imageio"
 	"imagetoolbox/internal/s3"
 )
@@ -446,6 +447,57 @@ func TestS3DetailFromError(t *testing.T) {
 
 	// fs.ErrNotExist 不误判为 provider 错误
 	var _ error = fs.ErrNotExist
+}
+
+// TestClassifyNativeCompressorError 原生压缩器结构化错误映射为
+// E_NATIVE_DEPENDENCY / E_NATIVE_UNAVAILABLE（retryable=false：确定性
+// 环境故障重试无意义）；普通执行失败保持 E_INTERNAL。
+func TestClassifyNativeCompressorError(t *testing.T) {
+	dependency := &compress.NativeError{
+		Tool: "pngquant",
+		Kind: compress.NativeErrDependency,
+		Stderr: "dyld[97306]: Library not loaded: /usr/local/opt/little-cms2/lib/liblcms2.2.dylib\n  Reason: image not found",
+		Err:   errors.New("signal: abort trap"),
+	}
+	info := classifyError(fmt.Errorf("compress: %w", dependency))
+	if info.Code != CodeNativeDependency {
+		t.Fatalf("code = %q, want %q", info.Code, CodeNativeDependency)
+	}
+	if info.Retryable {
+		t.Error("native dependency failure must not be retryable")
+	}
+	for _, want := range []string{"pngquant", "liblcms2.2.dylib", "升级"} {
+		if !strings.Contains(info.Message, want) {
+			t.Errorf("message %q missing %q", info.Message, want)
+		}
+	}
+
+	unavailable := &compress.NativeError{
+		Tool: "oxipng",
+		Kind: compress.NativeErrUnavailable,
+		Err:  errors.New("fork/exec /cache/itb/bins/darwin-arm64/x/oxipng: exec format error"),
+	}
+	info = classifyError(fmt.Errorf("wrap: %w", unavailable))
+	if info.Code != CodeNativeUnavailable {
+		t.Fatalf("code = %q, want %q", info.Code, CodeNativeUnavailable)
+	}
+	if info.Retryable {
+		t.Error("native unavailable failure must not be retryable")
+	}
+
+	execution := &compress.NativeError{
+		Tool:   "pngquant",
+		Kind:   compress.NativeErrExecution,
+		Stderr: "cannot load file",
+		Err:    errors.New("exit status 1"),
+	}
+	info = classifyError(fmt.Errorf("wrap: %w", execution))
+	if info.Code != CodeInternal {
+		t.Fatalf("code = %q, want %q", info.Code, CodeInternal)
+	}
+	if info.Retryable {
+		t.Error("internal error must not be retryable by default")
+	}
 }
 
 // TestClassifyInvalidArgumentError Action 内 typed 参数错误必须归类为

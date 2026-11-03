@@ -22,6 +22,8 @@ itb compress --format json photo.png compressed.png
 
 PNG 使用 `pngquant → oxipng`，JPEG 使用 `djpeg → cjpeg`。结果先写同目录临时文件，再原子提交；失败不留半成品并保留已有目标。
 
+原生压缩器失败带结构化错误码：缺少动态库依赖（dyld `Library not loaded`、glibc 符号缺失）为 `E_NATIVE_DEPENDENCY`，无法启动或架构不匹配为 `E_NATIVE_UNAVAILABLE`，均 `retryable=false`（确定性环境故障，重试无意义）；消息携带工具名、缺失库名与修复指引（升级 itb；macOS lcms2 场景临时 `brew install little-cms2`）。普通压缩失败（如输入数据损坏）仍为 `E_INTERNAL`。
+
 JSON 契约为 `itb.compress.v1`：`input` / `output` 包含 `path`、`format`、`size`、`sha256`，另有 `quality`、`processor` 和 `elapsed_ms`。处理器名称固定为 `pngquant+oxipng` 或 `djpeg+cjpeg`，摘要对应实际处理内容。
 
 ## 裁剪
