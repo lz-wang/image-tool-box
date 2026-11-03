@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [v0.11.1] - 2026-11-03
+
+本版本修复 macOS（Intel 与 Apple Silicon）PNG 压缩因 pngquant 意外动态链接 Homebrew 库而失败的问题：发布产物现在静态链接全部第三方依赖，并新增发布前的依赖校验与压缩 E2E，防止同类缺陷再次进入发布渠道。`itb.error.v1` schema 形状不变，新增错误码为增量扩展。
+
+### Fixed
+
+- macOS 构建的 pngquant 不再动态链接构建机 Homebrew 提供的 `liblcms2.2.dylib` / `libpng16.16.dylib`：启用上游 `static,z-static` feature 并强制 `LCMS2_STATIC=1`，lcms2、libpng、zlib 全部静态链接，macOS 系统库保持动态。修复用户机器未安装 `little-cms2` 等库时 `itb compress` PNG 管道失败且被误报为内部错误的问题；`build-binaries` 与 `release` 两个 workflow 统一改用 `scripts/build-macos-bins.sh` 构建。
+- 发布流程新增 macOS 阻断校验：`scripts/verify-macos-deps.sh` 以 `lipo` / `otool -L` 校验五个内嵌原生工具的 Mach-O 架构与依赖路径（仅允许 `/usr/lib`、`/System/Library`，拒绝 Homebrew、未打包 `@rpath` 及其他第三方路径）；`scripts/verify-macos-compress-e2e.sh` 对最终编译的 itb 做端到端压缩验证（PNG/JPEG 成功、首跑自动提取原生二进制、缓存命中复用、失败不产生半成品、不破坏已有输出、无临时文件残留）。即使构建机装有 Little CMS，错误链接的产物也会被 CI 拒绝。
+
+### Added
+
+- 原生压缩器失败结构化分类：`itb.error.v1` 新增错误码 `E_NATIVE_DEPENDENCY`（内置压缩器缺少运行时动态库依赖，如 dyld 加载失败、glibc 符号缺失）与 `E_NATIVE_UNAVAILABLE`（原生程序无法启动或架构不匹配），均 `retryable=false`；消息携带工具名、缺失库名与修复指引（升级 itb 至修复版本，macOS lcms2 场景附 `brew install little-cms2` 临时方案）。普通压缩执行失败仍为 `E_INTERNAL`。schema 版本与字段形状不变，脚本消费方可按需识别新错误码。
+
 ## [v0.11.0] - 2026-10-28
 
 本版本新增独立的灰度转换 CLI 与 HTTP API，支持 Gray8、灰阶量化及墨水屏抖动，并完善参数、文件权限、错误分类与 Multipart 字段类型契约。现有 JSON schema 版本与字段保持不变。
