@@ -21,6 +21,21 @@
 - `djpeg-static.exe`
 - `zxing-reader.exe`
 
+## macOS amd64 / arm64
+
+CI 通过 `scripts/build-macos-bins.sh` 在对应架构的 macOS Runner 上原生构建全部内嵌原生工具：
+
+```bash
+./scripts/build-macos-bins.sh arm64 bins/macos-arm64
+./scripts/verify-macos-deps.sh arm64 bins/macos-arm64
+```
+
+amd64 使用同样的流程（参数换为 `amd64` 与 `bins/macos-amd64`）。
+
+依赖策略：macOS 系统库（`/usr/lib`、`/System/Library`）保持动态链接；第三方库必须静态链接，发布产物禁止引用 Homebrew 路径（`/usr/local`、`/opt/homebrew`）或未打包的 `@rpath` 引用——构建机装有 little-cms2 时尤其容易把 `liblcms2.2.dylib` 动态链接进产物。pngquant 因此启用上游 `static,z-static` feature 并导出 `LCMS2_STATIC=1`，将 lcms2、libpng、zlib 全部静态链接。
+
+构建后由 `scripts/verify-macos-deps.sh` 以 `lipo`/`otool -L` 校验 Mach-O 架构与依赖路径；itb 编译完成后另由 `scripts/verify-macos-compress-e2e.sh` 做真实压缩 E2E（首跑提取、持久缓存复用与"失败不留半成品"契约）。两个检查在 `build-binaries` 与 `release` workflow 中均为阻断步骤。
+
 ## libjpeg-turbo
 
 - 仓库地址: <https://github.com/libjpeg-turbo/libjpeg-turbo.git>
@@ -163,7 +178,7 @@ cmake .. \
 - 项目网站: [pngquant — lossy PNG compressor](https://pngquant.org/)
 - 当前版本: 3.0.3
 
-CI 中当前通过源码构建 `pngquant`，也可以复用 workflow 中的做法在 macOS、Linux、Windows 上手工构建。
+CI 中当前通过源码构建 `pngquant`，也可以复用 workflow 中的做法在 macOS、Linux、Windows 上手工构建。macOS/Linux 必须启用 `--features static,z-static` 并设置 `LCMS2_STATIC=1`（见上文章节），否则 pkg-config 发现的 Homebrew/系统 lcms2 会被动态链接进产物。
 
 ## oxipng
 

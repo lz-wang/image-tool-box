@@ -2,33 +2,143 @@ package compress
 
 import (
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 )
 
-func TestCommandError(t *testing.T) {
+func pngquantCommand() *exec.Cmd {
+	return exec.Command("/cache/itb/bins/darwin-arm64/abc/pngquant")
+}
+
+// TestCommandErrorClassification 锁定原生执行失败的三类结构化分类：
+// 依赖缺失（dyld / glibc / ld.so）、无法启动、普通执行失败。
+func TestCommandErrorClassification(t *testing.T) {
 	tests := []struct {
-		name   string
-		stderr string
-		want   string
+		name       string
+		err        error
+		stderr     string
+		wantKind   NativeErrorKind
+		wantInMsg  []string
+		notInMsg   string
 	}{
 		{
-			name:   "glibc incompatibility",
-			stderr: "pngquant: version `GLIBC_2.28' not found",
-			want:   "当前 Linux 运行环境无法满足内置压缩器的 glibc 依赖；官方 Linux 构建兼容基线为 glibc >= 2.28",
+			name:      "dyld library not loaded",
+			err:       errors.New("signal: abort trap"),
+			stderr:    "dyld[97306]: Library not loaded: /usr/local/opt/little-cms2/lib/liblcms2.2.dylib\n  Referenced from: /cache/.../pngquant\n  Reason: image not found",
+			wantKind:  NativeErrDependency,
+			wantInMsg: []string{"pngquant", "liblcms2.2.dylib", "升级", "brew install little-cms2"},
 		},
 		{
-			name:   "ordinary native error",
-			stderr: "invalid input image",
-			want:   "native command failed: invalid input image",
+			name:      "dyld symbol not found",
+			err:       errors.New("signal: abort trap"),
+			stderr:    "dyld[1]: Symbol not found: _cmsCreateTransform, referenced from: pngquant",
+			wantKind:  NativeErrDependency,
+			wantInMsg: []string{"pngquant", "升级"},
+			notInMsg:  "brew install little-cms2",
+		},
+		{
+			name:      "glibc symbol missing",
+			err:       errors.New("exit status 1"),
+			stderr:    "pngquant: /lib64/libc.so.6: version `GLIBC_2.28' not found (required by pngquant)",
+			wantKind:  NativeErrDependency,
+			wantInMsg: []string{"glibc >= 2.28", "pngquant"},
+		},
+		{
+			name:      "ld.so shared object missing",
+			err:       errors.New("exit status 127"),
+			stderr:    "pngquant: error while loading shared libraries: liblcms2.so.2: cannot open shared object file: No such file or directory",
+			wantKind:  NativeErrDependency,
+			wantInMsg: []string{"liblcms2.so.2", "升级"},
+		},
+		{
+			name:      "cannot start (no ExitError)",
+			err:       errors.New("fork/exec /cache/itb/bins/darwin-arm64/abc/oxipng: exec format error"),
+			wantKind:  NativeErrUnavailable,
+			wantInMsg: []string{"oxipng", "无法启动"},
+		},
+		{
+			name:      "ordinary native failure",
+			err:       &exec.ExitError{},
+			stderr:    "pngquant: cannot load file",
+			wantKind:  NativeErrExecution,
+			wantInMsg: []string{"pngquant", "cannot load file"},
+		},
+		{
+			name:      "ordinary native failure without stderr",
+			err:       &exec.ExitError{},
+			wantKind:  NativeErrExecution,
+			wantInMsg: []string{"pngquant 执行失败"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := commandError(errors.New("native command failed"), tt.stderr)
-			if !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("commandError() = %q, want substring %q", err, tt.want)
+			cmd := pngquantCommand()
+			if tt.name == "cannot start (no ExitError)" {
+				cmd = exec.Command("/cache/itb/bins/darwin-arm64/abc/oxipng")
+			}
+			err := commandError(cmd, tt.err, tt.stderr)
+
+			var native *NativeError
+			if !errors.As(err, &native) {
+				t.Fatalf("commandError() = %T, want *NativeError", err)
+			}
+			if native.Kind != tt.wantKind {
+				t.Fatalf("kind = %v, want %v", native.Kind, tt.wantKind)
+			}
+			if !errors.Is(err, tt.err) {
+				t.Fatal("NativeError must unwrap to the original error")
+			}
+			for _, want := range tt.wantInMsg {
+				if !strings.Contains(err.Error(), want) {
+					t.Fatalf("message %q missing %q", err.Error(), want)
+				}
+			}
+			if tt.notInMsg != "" && strings.Contains(err.Error(), tt.notInMsg) {
+				t.Fatalf("message %q must not contain %q", err.Error(), tt.notInMsg)
 			}
 		})
+	}
+}
+
+// TestCommandErrorToolNameFromPath 工具名取自可执行文件路径的 basename。
+func TestCommandErrorToolNameFromPath(t *testing.T) {
+	cmd := exec.Command("/cache/itb/bins/darwin-arm64/abc/djpeg-static")
+	err := commandError(cmd, &exec.ExitError{}, "not a JPEG file")
+	var native *NativeError
+	if !errors.As(err, &native) {
+		t.Fatalf("got %T, want *NativeError", err)
+	}
+	if native.Tool != "djpeg-static" {
+		t.Fatalf("tool = %q, want djpeg-static", native.Tool)
+	}
+	if native.Stderr != "not a JPEG file" {
+		t.Fatalf("stderr = %q, want preserved raw stderr", native.Stderr)
+	}
+}
+
+// TestRunCommandRealFailure 用真实子进程验证 runCommand 产生结构化错误。
+func TestRunCommandRealFailure(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "echo boom >&2; exit 3")
+	err := runCommand(cmd)
+	if err == nil {
+		t.Fatal("runCommand must fail")
+	}
+	var native *NativeError
+	if !errors.As(err, &native) {
+		t.Fatalf("got %T, want *NativeError", err)
+	}
+	if native.Kind != NativeErrExecution {
+		t.Fatalf("kind = %v, want NativeErrExecution", native.Kind)
+	}
+	if !strings.Contains(native.Stderr, "boom") {
+		t.Fatalf("stderr = %q, want captured stderr", native.Stderr)
+	}
+	if native.Tool != "sh" {
+		t.Fatalf("tool = %q, want sh", native.Tool)
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatal("NativeError must unwrap to the real *exec.ExitError")
 	}
 }
