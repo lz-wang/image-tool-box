@@ -216,29 +216,12 @@ jobs:
             choco install -y nasm
           }
 
-      - name: Build pngquant and oxipng (macOS)
+      - name: Build bundled native binaries (macOS)
         if: runner.os == 'macOS'
         shell: bash
-        run: |
-          set -euo pipefail
-
-          mkdir -p "${{ matrix.target.bins_dir }}"
-
-          git clone --depth 1 --branch 3.0.3 --recursive https://github.com/kornelski/pngquant.git /tmp/pngquant
-          pngquant_lock_flag=""
-          if [[ -f /tmp/pngquant/Cargo.lock ]]; then
-            pngquant_lock_flag="--locked"
-          fi
-          cargo build --manifest-path /tmp/pngquant/Cargo.toml --release ${pngquant_lock_flag}
-          install -m 0755 /tmp/pngquant/target/release/pngquant "${{ matrix.target.bins_dir }}/pngquant"
-
-          git clone --depth 1 --branch v10.1.0 https://github.com/oxipng/oxipng.git /tmp/oxipng
-          oxipng_lock_flag=""
-          if [[ -f /tmp/oxipng/Cargo.lock ]]; then
-            oxipng_lock_flag="--locked"
-          fi
-          cargo build --manifest-path /tmp/oxipng/Cargo.toml --release ${oxipng_lock_flag}
-          install -m 0755 /tmp/oxipng/target/release/oxipng "${{ matrix.target.bins_dir }}/oxipng"
+        # pngquant statically links lcms2/libpng/zlib; oxipng links only macOS
+        # system libraries. scripts/verify-macos-deps.sh enforces the policy.
+        run: ./scripts/build-macos-bins.sh "${{ matrix.target.goarch }}" "${{ matrix.target.bins_dir }}"
 
       - name: Build pngquant and oxipng (Windows)
         if: runner.os == 'Windows'
@@ -263,21 +246,6 @@ jobs:
           cargo @oxipngArgs
           Copy-Item (Join-Path $oxipngDir "target\release\oxipng.exe") (Join-Path $binsDir "oxipng.exe")
 
-      - name: Build libjpeg-turbo static tools (macOS)
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          git clone --depth 1 --branch 3.1.3 https://github.com/libjpeg-turbo/libjpeg-turbo.git /tmp/libjpeg-turbo
-          cmake -S /tmp/libjpeg-turbo -B /tmp/libjpeg-turbo/build \
-            -DENABLE_SHARED=FALSE \
-            -DENABLE_STATIC=TRUE \
-            -DCMAKE_BUILD_TYPE=Release \
-            ${{ matrix.target.cmake_extra_args }}
-          cmake --build /tmp/libjpeg-turbo/build --parallel
-          install -m 0755 /tmp/libjpeg-turbo/build/cjpeg-static "${{ matrix.target.bins_dir }}/cjpeg-static"
-          install -m 0755 /tmp/libjpeg-turbo/build/djpeg-static "${{ matrix.target.bins_dir }}/djpeg-static"
       - name: Build libjpeg-turbo static tools (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -319,15 +287,6 @@ jobs:
 
             Copy-Item $source (Join-Path $binsDir $fileName)
           }
-
-      - name: Build ZXing reader (macOS)
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          cmake -S native/zxing-reader -B "${RUNNER_TEMP}/itb-zxing" \
-            -DCMAKE_BUILD_TYPE=Release ${{ matrix.target.cmake_extra_args }}
-          cmake --build "${RUNNER_TEMP}/itb-zxing" --config Release --parallel
-          cmake --install "${RUNNER_TEMP}/itb-zxing" --component ITBReader --config Release --prefix "${{ matrix.target.bins_dir }}"
 
       - name: Build ZXing reader (Windows)
         if: runner.os == 'Windows'
