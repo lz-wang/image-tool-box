@@ -333,6 +333,14 @@ jobs:
             }
           }
 
+      - name: Verify macOS native binary dependencies
+        if: runner.os == 'macOS'
+        shell: bash
+        # Mach-O architecture + dynamic-link policy: only /usr/lib and
+        # /System/Library may stay dynamic; catches Homebrew-linked artifacts
+        # even when the runner itself has the library installed.
+        run: ./scripts/verify-macos-deps.sh "${{ matrix.target.goarch }}" "${{ matrix.target.bins_dir }}"
+
       - name: Build and test native barcode contracts (Unix)
         if: runner.os != 'Windows'
         shell: bash
@@ -379,6 +387,13 @@ jobs:
         run: |
           mkdir -p dist/itb-${{ matrix.target.name }}
           go build -trimpath -ldflags "-s -w -X main.version=${{ needs.prepare.outputs.tag }}" -o dist/itb-${{ matrix.target.name }}/itb .
+
+      - name: Verify macOS compression end-to-end
+        if: runner.os == 'macOS'
+        shell: bash
+        # Real PNG/JPEG pipelines through the compiled itb: extraction,
+        # persistent-cache reuse and the no-partial-output failure contract.
+        run: ./scripts/verify-macos-compress-e2e.sh "dist/itb-${{ matrix.target.name }}/itb"
 
       - name: Test filesystem contracts (Windows)
         if: runner.os == 'Windows'
