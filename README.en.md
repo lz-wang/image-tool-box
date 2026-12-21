@@ -1145,4 +1145,4 @@ Scripts should branch on `schema_version` instead of parsing terminal text.
 
 ## License
 
-This project is released under the MIT license. For the bundled third-party tools, see [LICENSE-THIRD-PARTY.md](./LICENSE-THIRD-PARTY.md).
+The project's own code is licensed under [MITNC-1.0](./LICENSE) (MIT + NO CLAUDE License). For the bundled third-party tools, see [LICENSE-THIRD-PARTY.md](./LICENSE-THIRD-PARTY.md).

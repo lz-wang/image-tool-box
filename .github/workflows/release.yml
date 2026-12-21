@@ -455,6 +455,7 @@ jobs:
           archive_target="${{ matrix.target.name }}"
           archive_target="${archive_target//-/_}"
           archive="release-assets/itb_${{ needs.prepare.outputs.version }}_${archive_target}.tar.gz"
+          cp LICENSE LICENSE-THIRD-PARTY.md "dist/itb-${{ matrix.target.name }}/"
           tar -C dist -czf "${archive}" "itb-${{ matrix.target.name }}"
           archive_name="$(basename "${archive}")"
           (
@@ -474,6 +475,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
           $archiveTarget = "${{ matrix.target.name }}".Replace("-", "_")
           $archive = "release-assets/itb_${{ needs.prepare.outputs.version }}_$archiveTarget.zip"
+          Copy-Item -Path LICENSE, LICENSE-THIRD-PARTY.md -Destination "dist/itb-${{ matrix.target.name }}/"
           Compress-Archive -Path "dist/itb-${{ matrix.target.name }}/*" -DestinationPath $archive
           $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower()
           $checksum = "$hash  $(Split-Path -Leaf $archive)`n"
@@ -624,7 +626,7 @@ jobs:
           class Itb < Formula
             desc "Image processing command-line toolbox"
             homepage "https://github.com/lz-wang/image-tool-box"
-            license "MIT"
+            license :cannot_represent
 
             on_macos do
               on_arm do
