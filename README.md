@@ -1092,4 +1092,4 @@ Size、ETag、Content-Type、Storage Class、Cache-Control、Version ID 与用�
 
 ## 许可证
 
-本项目使用 MIT 许可证。内置的第三方工具请参阅 [LICENSE-THIRD-PARTY.md](./LICENSE-THIRD-PARTY.md)。
+本项目的自有代码采用 [MITNC-1.0](./LICENSE)（MIT + NO CLAUDE License）。内置的第三方工具请参阅 [LICENSE-THIRD-PARTY.md](./LICENSE-THIRD-PARTY.md)。

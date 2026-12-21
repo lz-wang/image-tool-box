@@ -423,6 +423,7 @@ jobs:
           set -euo pipefail
           archive="release-assets/itb_${{ steps.version.outputs.version }}_${{ steps.archive.outputs.target }}.tar.gz"
           mkdir -p release-assets
+          cp LICENSE LICENSE-THIRD-PARTY.md "dist/${{ matrix.target.name }}/"
           tar -C dist -czf "${archive}" "${{ matrix.target.name }}"
           sha256sum "${archive}" > "${archive}.sha256"
 
@@ -432,6 +433,7 @@ jobs:
         run: |
           $archive = "release-assets/itb_${{ steps.version.outputs.version }}_${{ steps.archive.outputs.target }}.zip"
           New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
+          Copy-Item -Path LICENSE, LICENSE-THIRD-PARTY.md -Destination "dist/${{ matrix.target.name }}/"
           Compress-Archive -Path "dist/${{ matrix.target.name }}/*" -DestinationPath $archive
           $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower()
           [System.IO.File]::WriteAllText("$archive.sha256", "$hash  $(Split-Path -Leaf $archive)`n", [System.Text.UTF8Encoding]::new($false))
