@@ -674,7 +674,7 @@ curl -H "Authorization: Bearer $ITB_API_TOKEN" \
 ```bash
 make build    # Compile itb
 make serve    # Build and start the HTTP API
-make check    # go vet
+make check    # go mod verify + go vet
 make test     # go test
 ```
 

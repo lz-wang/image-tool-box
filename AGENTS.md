@@ -9,14 +9,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 常用命令
 
 ```bash
+make go-check           # go mod verify + go vet（make check 为旧入口别名）
+make go-test            # go test ./...（make test 为旧入口别名）
+make go-build           # go build ./...，仅编译不产出二进制
+make fmt                # gofmt 格式化全部 Go 文件
+make fmt-check          # 仅检查 gofmt 差异，不修改文件
 make build              # 编译 itb（注入 version ldflags）
 make serve              # make build 后启动 HTTP API
-make check              # go vet
-make test               # go test
 make test-unit          # 跳过真实 MinIO integration/CLI E2E 的单元测试
 make clean              # 删除 itb 构建产物
-go build ./...          # 仅编译，不产出二进制
-go test ./...           # 运行全部测试
 go test ./internal/resize -run TestApplyPercent -v   # 运行单个测试
 go vet ./...            # 静态检查
 ```
