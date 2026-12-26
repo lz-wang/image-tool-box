@@ -172,13 +172,15 @@ func TestClassifyLocalFileError(t *testing.T) {
 
 // TestClassifyNetErrors 本地网络错误分类为 E_NETWORK / E_TIMEOUT。
 func TestClassifyNetErrors(t *testing.T) {
-	timeoutErr := &timeoutNetError{}
+	// 值类型经值接收者实现 net.Error；%w 必须包裹值而非指针，
+	// 否则 errors.Is/errors.As 与值目标比较会失败（Go 1.27 vet 强制）。
+	timeoutErr := timeoutNetError{}
 	info := classifyError(fmt.Errorf("dial: %w", timeoutErr))
 	if info.Code != CodeTimeout || !info.Retryable {
 		t.Errorf("timeout error classified = %+v", info)
 	}
 
-	info = classifyError(fmt.Errorf("dial: %w", &plainNetError{}))
+	info = classifyError(fmt.Errorf("dial: %w", plainNetError{}))
 	if info.Code != CodeNetwork || !info.Retryable {
 		t.Errorf("network error classified = %+v", info)
 	}
