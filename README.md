@@ -662,7 +662,7 @@ curl -H "Authorization: Bearer $ITB_API_TOKEN" \
 ```bash
 make build    # 编译 itb
 make serve    # 构建并启动 HTTP API
-make check    # go vet
+make check    # go mod verify + go vet
 make test     # go test
 ```
 
