@@ -1,6 +1,6 @@
 module imagetoolbox
 
-go 1.26.1
+go 1.27.0
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.45.1
@@ -11,7 +11,7 @@ require (
 	github.com/boombuler/barcode v1.1.0
 	github.com/deepteams/webp v1.2.1
 	github.com/disintegration/imaging v1.6.2
-	github.com/urfave/cli/v3 v3.11.0
+	github.com/urfave/cli/v3 v3.16.3
 	golang.org/x/image v0.36.0
 )
 
