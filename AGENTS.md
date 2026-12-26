@@ -75,7 +75,7 @@ main.go ──→ internal/cmd（CLI）──→ 各领域包 (compress/resize/c
 
 1. `nativebin.Init(embed.FS)` 在 `main` 启动时注入 FS（避免领域包直接依赖 `main`）。compress 的 `InitBinaries` / `EnsureBinary` 保留为兼容 facade。
 2. 首次 `nativebin.Ensure(ID)` 按工具独立 `sync.Once`，按 `runtime.GOOS-GOARCH` 读取对应平台工具，提取到用户缓存 `itb/bins/<platform>/<sha256>/<tool>`。复用前校验内容 SHA-256；临时写入、同步、原子替换确保完整缓存。条码生成不会提取 reader。
-3. 平台映射在 `internal/nativebin/registry.go` 的 `binaryPaths`。**新增平台或工具必须同步更新该映射**，并按 `docs/build-bins.md` 的约定把产物放入 `bins/<os>-<arch>/`（Windows 一律带 `.exe`）。
+3. 平台映射在 `internal/nativebin/registry.go` 的 `binaryPaths`。**新增平台或工具必须同步更新该映射**，并按 `docs/agents/build-bins.md` 的约定把产物放入 `bins/<os>-<arch>/`（Windows 一律带 `.exe`）。
 
 ### barcode 契约
 
@@ -158,7 +158,9 @@ main.go ──→ internal/cmd（CLI）──→ 各领域包 (compress/resize/c
 
 ## 外部工具与 CI
 
-`docs/build-bins.md` 记录 pngquant（3.0.3）、oxipng（v10.1.0）、libjpeg-turbo（3.1.3）、ZXing-C++（v3.1.1）的版本与平台构建方式。`.github/workflows/build-binaries.yml` 与 `release.yml` 在 CI 中从源码构建这些原生工具，注入 `bins/`，最后用 `CGO_ENABLED=0` 构建 darwin/linux/windows × amd64/arm64；macOS/Linux 打 `.tar.gz`，Windows 打 `.zip`。Release 会发布六个平台归档及各自 SHA-256 校验和。原生工具通过 `go:embed` 编入 `itb`；最终发行归档只包含 `itb`，无需独立携带 `bins/` 目录。
+构建前阅读[原生工具构建指南](docs/agents/build-bins.md)。命令示例从 [README](README.md) 进入。修改功能时同步核对中英文指南。
+
+`docs/agents/build-bins.md` 记录 pngquant（3.0.3）、oxipng（v10.1.0）、libjpeg-turbo（3.1.3）、ZXing-C++（v3.1.1）的版本与平台构建方式。`.github/workflows/build-binaries.yml` 与 `release.yml` 在 CI 中从源码构建这些原生工具，注入 `bins/`，最后用 `CGO_ENABLED=0` 构建 darwin/linux/windows × amd64/arm64；macOS/Linux 打 `.tar.gz`，Windows 打 `.zip`。Release 会发布六个平台归档及各自 SHA-256 校验和。原生工具通过 `go:embed` 编入 `itb`；最终发行归档只包含 `itb`，无需独立携带 `bins/` 目录。
 
 ## Release and Homebrew publishing
 
