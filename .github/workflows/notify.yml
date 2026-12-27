@@ -49,6 +49,7 @@ jobs:
           import html
           import json
           import os
+          import re
           import urllib.parse
           import urllib.request
 
@@ -58,6 +59,48 @@ jobs:
               hours, rest = divmod(int(seconds), 3600)
               minutes, seconds = divmod(rest, 60)
               return f"{hours:02}:{minutes:02}:{seconds:02}"
+
+          def diagnostics(windows, jobs):
+              busy_until = min(start for start, _, _ in windows)
+              idle = 0
+              for start, end, _ in sorted(windows):
+                  idle = max(idle, (start - busy_until).total_seconds())
+                  busy_until = max(end, busy_until)
+              lines = [f"最长任务空档 {duration(idle)}"]
+              counts = {}
+              rows = []
+              for job in jobs.values():
+                  if job["status"] != "completed" or job["conclusion"] == "skipped":
+                      continue
+                  for step in job.get("steps", []):
+                      result = step.get("conclusion")
+                      if not result or result == "skipped":
+                          continue
+                      name = step["name"]
+                      mark = re.fullmatch(r"Cache (Go|GoMod|pnpm|MinIO|Native|Writer) (hit|miss)", name)
+                      if mark and result == "success":
+                          hits, total = counts.get(mark[1], (0, 0))
+                          counts[mark[1]] = hits + int(mark[2] == "hit"), total + 1
+                      if not mark and step.get("started_at") and step.get("completed_at"):
+                          start, end = (datetime.fromisoformat(step[k].replace("Z", "+00:00"))
+                                        for k in ("started_at", "completed_at"))
+                          rows.append(((end - start).total_seconds(), job["name"], name, result))
+              if counts:
+                  lines.append("缓存命中 " + " · ".join(
+                      f"{key} {hits}/{total}" for key, (hits, total) in sorted(counts.items())))
+              report = env.get("GITHUB_STEP_SUMMARY")
+              if report:
+                  def cell(value):
+                      return html.escape(value).replace("|", "&#124;").replace("\n", " ")
+                  try:
+                      with open(report, "a", encoding="utf-8") as out:
+                          print("## CI 步骤耗时", *lines, sep="\n\n", file=out)
+                          print("\n|耗时|任务|步骤|结果|\n|---:|---|---|---|", file=out)
+                          for seconds, job, name, result in sorted(rows, reverse=True):
+                              print(f"|{duration(seconds)}|{cell(job)}|{cell(name)}|{cell(result)}|", file=out)
+                  except OSError:
+                      print("::warning::CI summary unavailable")
+              return lines
 
           def timing():
               attempt = int(env["GITHUB_RUN_ATTEMPT"])
@@ -91,13 +134,23 @@ jobs:
               last = max(end for _, end, _ in windows)
               spans = [((end - start).total_seconds(), name) for start, end, name in windows]
               longest, name = max(spans)
-              return [f"<b>CI 耗时</b> {duration((last - first).total_seconds())}（第 {attempt} 次）",
+              lines = [f"<b>CI 耗时</b> {duration((last - first).total_seconds())}（第 {attempt} 次）",
                       f"开始 {first:%Y-%m-%d %H:%M:%S} UTC+8",
                       f"结束 {last:%Y-%m-%d %H:%M:%S} UTC+8",
                       f"任务累计 {duration(sum(s for s, _ in spans))}（{len(spans)} 个）",
                       f"最慢任务 {html.escape(name[:48])} {duration(longest)}"]
 
+              try:
+                  lines.extend(diagnostics(windows, jobs))
+              except Exception:
+                  print("::warning::CI diagnostics unavailable")
+              return lines
+
           def payload():
+              try:
+                  times = timing()
+              except Exception:
+                  times = ["CI 耗时及起止时间暂不可用"]
               token, user = env.get("PUSHOVER_TOKEN"), env.get("PUSHOVER_USER")
               if not token or not user:
                   return None
@@ -114,10 +167,6 @@ jobs:
                   sha = env.get("REVISION") or (sha if ref == env["GITHUB_REF_NAME"] else "未知")
               root = env["GITHUB_SERVER_URL"] + "/" + repo
               esc = html.escape
-              try:
-                  times = timing()
-              except Exception:
-                  times = ["CI 耗时及起止时间暂不可用"]
               lines = times + [f"<b>{esc(name)}</b> {labels[value]}" for name, value in stages.items()]
               lines += ["版本 " + esc(env["VERSION"] or ref), "分支或标签 " + esc(ref),
                         "SHA " + esc(sha[:8]), "触发人 " + esc(env["GITHUB_ACTOR"])]
@@ -129,7 +178,7 @@ jobs:
               message = "\n".join(lines)
               if len(message) > 1024:
                   summary = " · ".join(f"{name} {labels[v]}" for name, v in stages.items())
-                  message = "\n".join(times + [esc(summary[:80])])
+                  message = "\n".join(times + [esc(summary[:32])])
               return dict(token=token, user=user, html=1, priority=int(state == "failure"),
                           title=f"{repo.split('/')[-1]} {phase}{labels[state]}",
                           message=message, url=root + "/actions/runs/" + env["GITHUB_RUN_ID"],
