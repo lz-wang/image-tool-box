@@ -42,10 +42,19 @@ jobs:
         run: echo "version=dev-$(date +%Y%m%d)-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Setup Go
+        id: go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+
+      - name: Cache Go hit
+        if: steps.go.outputs.cache-hit == 'true'
+        run: echo "Restored Go cache"
+
+      - name: Cache Go miss
+        if: steps.go.outputs.cache-hit != 'true'
+        run: echo "Go cache unavailable"
 
       - run: make ci-install
 
@@ -53,11 +62,14 @@ jobs:
       - name: Start MinIO
         run: bash scripts/start-ci-minio.sh
 
-      - name: Run unit checks
-        run: |
-          make check
-          make coverage
-          make test-race
+      - name: Check modules and vet
+        run: make check
+
+      - name: Run unit checks with coverage
+        run: make coverage
+
+      - name: Run race tests
+        run: make test-race
 
       # MinIO 集成/E2E 先于 Codecov 执行：功能正确性验证绝不依赖
       # 第三方 coverage 服务的可用性。
@@ -185,10 +197,19 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Setup Go
+        id: go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+
+      - name: Cache Go hit
+        if: steps.go.outputs.cache-hit == 'true'
+        run: echo "Restored Go cache"
+
+      - name: Cache Go miss
+        if: steps.go.outputs.cache-hit != 'true'
+        run: echo "Go cache unavailable"
 
       - name: Setup Rust
         if: runner.os != 'Linux'
