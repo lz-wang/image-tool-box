@@ -60,12 +60,13 @@ jobs:
               minutes, seconds = divmod(rest, 60)
               return f"{hours:02}:{minutes:02}:{seconds:02}"
 
-          def diagnostics(windows, jobs):
-              busy_until = min(start for start, _, _ in windows)
+          def diagnostics(windows, jobs, first, last):
+              busy_until = first
               idle = 0
               for start, end, _ in sorted(windows):
                   idle = max(idle, (start - busy_until).total_seconds())
                   busy_until = max(end, busy_until)
+              idle = max(idle, (last - busy_until).total_seconds())
               lines = [f"最长任务空档 {duration(idle)}"]
               counts = {}
               rows = []
@@ -120,6 +121,7 @@ jobs:
                   raise ValueError("incomplete job list")
 
               windows = []
+              intervals = []
               local = timezone(timedelta(hours=8))
               for job in jobs.values():
                   # The summary job itself is still running.
@@ -129,11 +131,14 @@ jobs:
                                 for k in ("started_at", "completed_at"))
                   if end < start:
                       raise ValueError("invalid job interval")
+                  intervals.append((start, end))
+                  if job["conclusion"] == "cancelled" and not job.get("runner_name") and not job.get("steps"):
+                      continue
                   windows.append((start, end, job["name"]))
-              first = min(start for start, _, _ in windows)
-              last = max(end for _, end, _ in windows)
+              first = min(start for start, _ in intervals)
+              last = max(end for _, end in intervals)
               spans = [((end - start).total_seconds(), name) for start, end, name in windows]
-              longest, name = max(spans)
+              longest, name = max(spans, default=(0, "无"))
               lines = [f"<b>CI 耗时</b> {duration((last - first).total_seconds())}（第 {attempt} 次）",
                       f"开始 {first:%Y-%m-%d %H:%M:%S} UTC+8",
                       f"结束 {last:%Y-%m-%d %H:%M:%S} UTC+8",
@@ -141,7 +146,9 @@ jobs:
                       f"最慢任务 {html.escape(name[:48])} {duration(longest)}"]
 
               try:
-                  lines.extend(diagnostics(windows, jobs))
+                  if len(intervals) > len(spans):
+                      lines.append(f"取消且未分配 Runner {len(intervals) - len(spans)} 个")
+                  lines.extend(diagnostics(windows, jobs, first, last))
               except Exception:
                   print("::warning::CI diagnostics unavailable")
               return lines
@@ -191,5 +198,5 @@ jobs:
                                               urllib.parse.urlencode(data).encode(), timeout=10) as response:
                       if json.load(response).get("status") != 1:
                           raise ValueError()
-          except Exception:
-              print("::warning::Pushover notification failed")
+          except Exception as exc:
+              print(f"::warning::Pushover notification failed ({type(exc).__name__})")
