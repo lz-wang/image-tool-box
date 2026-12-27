@@ -8,6 +8,9 @@ on:
       results:
         required: true
         type: string
+      optional_skips:
+        type: string
+        default: ''
       version:
         type: string
         default: ''
@@ -27,6 +30,7 @@ on:
         required: false
 permissions:
   actions: read
+  contents: read
 jobs:
   notify:
     runs-on: ubuntu-latest
@@ -39,6 +43,7 @@ jobs:
           PUSHOVER_USER: ${{ secrets.PUSHOVER_USER }}
           GH_TOKEN: ${{ github.token }}
           PHASE: ${{ inputs.phase }}
+          OPTIONAL_SKIPS: ${{ inputs.optional_skips }}
           RESULTS: ${{ inputs.results }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           REVISION: ${{ inputs.revision }}
@@ -54,6 +59,12 @@ jobs:
           import urllib.request
 
           env = os.environ
+          event = {}
+          if env.get("GITHUB_EVENT_PATH"):
+              with open(env["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
+                  event = json.load(stream)
+          source = event.get("workflow_run") or event
+          run_id = source.get("id") if "workflow_run" in event else env.get("GITHUB_RUN_ID")
 
           def duration(seconds):
               hours, rest = divmod(int(seconds), 3600)
@@ -78,7 +89,7 @@ jobs:
                       if not result or result == "skipped":
                           continue
                       name = step["name"]
-                      mark = re.fullmatch(r"Cache (Go|GoMod|pnpm|MinIO|Native|Writer) (hit|miss)", name)
+                      mark = re.fullmatch(r"Cache (Go|GoMod|pnpm|MinIO|Native|Writer|uv) (hit|miss)", name)
                       if mark and result == "success":
                           hits, total = counts.get(mark[1], (0, 0))
                           counts[mark[1]] = hits + int(mark[2] == "hit"), total + 1
@@ -104,9 +115,9 @@ jobs:
               return lines
 
           def timing():
-              attempt = int(env["GITHUB_RUN_ATTEMPT"])
+              attempt = int(source.get("run_attempt") or env["GITHUB_RUN_ATTEMPT"])
               base = env["GITHUB_API_URL"] + "/repos/" + env["GITHUB_REPOSITORY"]
-              url = base + f"/actions/runs/{env['GITHUB_RUN_ID']}/attempts/{attempt}/jobs"
+              url = base + f"/actions/runs/{run_id}/attempts/{attempt}/jobs"
               headers = {"Authorization": "Bearer " + env["GH_TOKEN"],
                          "Accept": "application/vnd.github+json"}
               jobs = {}
@@ -139,57 +150,101 @@ jobs:
               last = max(end for _, end in intervals)
               spans = [((end - start).total_seconds(), name) for start, end, name in windows]
               longest, name = max(spans, default=(0, "无"))
-              lines = [f"<b>CI 耗时</b> {duration((last - first).total_seconds())}（第 {attempt} 次）",
-                      f"开始 {first:%Y-%m-%d %H:%M:%S} UTC+8",
-                      f"结束 {last:%Y-%m-%d %H:%M:%S} UTC+8",
-                      f"任务累计 {duration(sum(s for s, _ in spans))}（{len(spans)} 个）",
-                      f"最慢任务 {html.escape(name[:48])} {duration(longest)}"]
+              lines = [f"<u>CI 耗时</u>: {duration((last - first).total_seconds())}（第 {attempt} 次）",
+                      f"<u>开始</u>: {first:%Y-%m-%d %H:%M:%S} UTC+8",
+                      f"<u>结束</u>: {last:%Y-%m-%d %H:%M:%S} UTC+8",
+                      f"<u>任务累计</u>: {duration(sum(s for s, _ in spans))}（{len(spans)} 个）",
+                      f"<u>最慢任务</u>: {html.escape(name[:48])} {duration(longest)}"]
 
               try:
                   if len(intervals) > len(spans):
-                      lines.append(f"取消且未分配 Runner {len(intervals) - len(spans)} 个")
-                  lines.extend(diagnostics(windows, jobs, first, last))
+                      lines.append(f"<u>取消且未分配 Runner</u>: {len(intervals) - len(spans)} 个")
+                  for line in diagnostics(windows, jobs, first, last):
+                      lines.append(field(*line.split(" ", 1)))
               except Exception:
                   print("::warning::CI diagnostics unavailable")
               return lines
+
+          def escaped(value, limit):
+              value = " ".join(value.split())
+              if len(html.escape(value)) <= limit:
+                  return html.escape(value)
+              value = value[:limit - 1]
+              while value and len(html.escape(value)) >= limit:
+                  value = value[:-1]
+              return html.escape(value) + "…"
+
+          def subject(sha):
+              commit = source.get("head_commit") or {}
+              if commit.get("id") == sha and commit.get("message"):
+                  return commit["message"].splitlines()[0]
+              if re.fullmatch("[0-9a-fA-F]{7,40}", sha):
+                  try:
+                      url = env["GITHUB_API_URL"] + "/repos/" + env["GITHUB_REPOSITORY"] + "/commits/" + sha
+                      request = urllib.request.Request(url, headers={"Authorization": "Bearer " + env["GH_TOKEN"]})
+                      with urllib.request.urlopen(request, timeout=5) as response:
+                          return json.load(response)["commit"]["message"].splitlines()[0]
+                  except Exception:
+                      print("::warning::Commit subject unavailable")
+              return "暂不可用"
+
+          def field(name, value):
+              return f"<u>{name}</u>: {value}"
 
           def payload():
               try:
                   times = timing()
               except Exception:
-                  times = ["CI 耗时及起止时间暂不可用"]
+                  times = [field("CI 耗时", "耗时及起止时间暂不可用")]
               token, user = env.get("PUSHOVER_TOKEN"), env.get("PUSHOVER_USER")
               if not token or not user:
                   return None
-              stages = json.loads(env["RESULTS"])
               labels = {"failure": "失败", "cancelled": "取消", "skipped": "跳过", "success": "成功"}
+              colors = {"success": "#008000", "failure": "#FF0000", "skipped": "#808080", "cancelled": "#808080"}
+              stages = {k: v if v in labels else "failure" for k, v in json.loads(env["RESULTS"]).items()}
               if not stages or set(stages.values()) == {"skipped"}:
                   return None
-              state = next(key for key in labels if key in stages.values())
-              phase = {"build": "构建", "release": "发布"}[env["PHASE"]]
-              repo, sha, ref = env["GITHUB_REPOSITORY"], env["GITHUB_SHA"], env["GITHUB_REF_NAME"]
+              optional = env.get("OPTIONAL_SKIPS", "").split()
+              active = {v for k, v in stages.items() if v != "skipped" or k not in optional}
+              state = next(key for key in labels if key in active)
+              icon = "✅" if state == "success" else "❌"
+              phase = {"build": "构建", "release": "发布", "distribution": "分发"}[env["PHASE"]]
+              repo = env["GITHUB_REPOSITORY"]
+              root = env["GITHUB_SERVER_URL"] + "/" + repo
+              sha = source.get("head_sha") or env["GITHUB_SHA"]
+              ref = source.get("head_branch") or env["GITHUB_REF_NAME"]
               if phase == "发布":
                   ref = env.get("RELEASE_TAG") or ref
-                  # A failed manual tag lookup can leave only the dispatch branch SHA.
-                  sha = env.get("REVISION") or (sha if ref == env["GITHUB_REF_NAME"] else "未知")
-              root = env["GITHUB_SERVER_URL"] + "/" + repo
-              esc = html.escape
-              lines = times + [f"<b>{esc(name)}</b> {labels[value]}" for name, value in stages.items()]
-              lines += ["版本 " + esc(env["VERSION"] or ref), "分支或标签 " + esc(ref),
-                        "SHA " + esc(sha[:8]), "触发人 " + esc(env["GITHUB_ACTOR"])]
+                  if ref != env["GITHUB_REF_NAME"] or env.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+                      sha = "未知"
+              sha = env.get("REVISION") or sha
+              actor = (source.get("actor") or {}).get("login") or env["GITHUB_ACTOR"]
+              version = env["VERSION"] or (ref if phase == "发布" else "")
+              suffix = re.search(r"(?:^|[-.+])([0-9a-f]{7,40})$", version, re.I)
+              display = escaped(version, 56)
+              if not (suffix and sha.startswith(suffix[1]) and display.endswith(suffix[1])):
+                  display = (display + " · " if display else "") + html.escape(sha[:8])
+              results = [field(escaped(k, 18) + "结果", f'<font color="{colors[v]}">{v.upper()}</font>')
+                         for k, v in stages.items()]
+              info = [field("版本哈希", f'<font color="#0000FF">{display}</font>'),
+                      field("分支或标签", escaped(ref, 48)), field("触发人", escaped(actor, 40))]
+              links = []
               if phase == "构建" and env["COVERAGE"] == "true":
-                  lines.append(f'<a href="https://app.codecov.io/gh/{repo}/commit/{sha}">Codecov</a>')
+                  links.append(f'<a href="https://app.codecov.io/gh/{repo}/commit/{html.escape(sha)}">Codecov</a>')
               if phase == "发布" and state == "success":
                   tag = urllib.parse.quote(ref, safe="")
-                  lines.append(f'<a href="{root}/releases/tag/{tag}">查看 Release</a>')
-              message = "\n".join(lines)
-              if len(message) > 1024:
-                  summary = " · ".join(f"{name} {labels[v]}" for name, v in stages.items())
-                  message = "\n".join(times + [esc(summary[:32])])
+                  links.append(f'<a href="{root}/releases/tag/{tag}">查看 Release</a>')
+              links.append(f'<a href="{root}/actions/runs/{run_id}">查看运行详情</a>')
+              title = subject(sha)
+              for metrics, details, targets in ((times, info, links), (times[:3], info, links),
+                                                (times[:3], info[::2], links[-1:])):
+                  lines = results + details + metrics + targets + [field("提交信息", "")]
+                  prefix = "\n".join(lines)
+                  if len(prefix) <= 984:
+                      break
+              message = prefix + escaped(title, 1024 - len(prefix))
               return dict(token=token, user=user, html=1, priority=int(state == "failure"),
-                          title=f"{repo.split('/')[-1]} {phase}{labels[state]}",
-                          message=message, url=root + "/actions/runs/" + env["GITHUB_RUN_ID"],
-                          url_title="查看运行详情")
+                          title=f"{icon} {repo.split('/')[-1]} {phase}{labels[state]}", message=message)
 
           try:
               data = payload()

@@ -626,6 +626,7 @@ jobs:
     if: always() && github.event_name != 'pull_request'
     permissions:
       actions: read
+      contents: read
     uses: ./.github/workflows/notify.yml
     with:
       phase: build
