@@ -64,10 +64,17 @@ curl -H "Authorization: Bearer $ITB_API_TOKEN" \
 <summary>从源码构建</summary>
 
 ```bash
-make build    # 编译 itb
-make serve    # 构建并启动 HTTP API
-make check    # go mod verify + go vet
-make test     # go test
+make help        # 列出本地目标
+make setup       # 准备 Go 依赖
+make ci          # 准备依赖、执行检查和 test-unit、构建 itb
+make build       # 编译 itb
+make serve       # 构建并启动 HTTP API
+make check       # 校验模块并运行 go vet
+make test        # 使用隔离的 MinIO 服务运行全部测试
+make coverage    # 生成 coverage.out，排除 MinIO 测试
+make test-race   # 执行指定包的竞态测试
 ```
+
+本地构建嵌入 `bins/` 中已有的工具。Linux 可用 `make build-full` 在编译前构建并校验工具。各平台要求见[原生工具指南](../agents/build-bins.md)。
 
 </details>

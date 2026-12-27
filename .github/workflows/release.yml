@@ -12,11 +12,11 @@ on:
         type: string
 
 concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
@@ -27,24 +27,27 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      revision: ${{ steps.release.outputs.revision }}
       version: ${{ steps.release.outputs.version }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
 
       - name: Validate tag and project
         id: release
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
-
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            tag="${{ inputs.tag }}"
-          else
-            tag="${{ github.ref_name }}"
+          tag="$RELEASE_TAG"
+          revision="$(git rev-parse HEAD)"
+          if [[ "$GITHUB_EVENT_NAME" == push && "$revision" != "$GITHUB_SHA" ]]; then
+            echo "Error: the release tag moved after the push."
+            exit 2
           fi
 
           if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -56,8 +59,11 @@ jobs:
             exit 2
           fi
 
-          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
-          echo "version=${tag#v}" >> "${GITHUB_OUTPUT}"
+          {
+            echo "revision=${revision}"
+            echo "tag=${tag}"
+            echo "version=${tag#v}"
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Validate Homebrew publishing credential
         env:
@@ -83,14 +89,15 @@ jobs:
 
     steps:
       - name: Checkout release source
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
         with:
-          ref: ${{ needs.prepare.outputs.tag }}
+          ref: ${{ needs.prepare.outputs.revision }}
 
       - name: Setup Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.sum
 
       # 官方镜像已不可拉取；保持同一个 release，从固定源码构建测试服务。
       - name: Start MinIO
@@ -101,6 +108,7 @@ jobs:
           make check
           make test-unit
 
+      # Older release tags lack the new Make targets. Keep these checks independent.
       - name: Run MinIO domain integration tests
         run: go test ./internal/s3 -run '^TestMinIOIntegration$' -v
 
@@ -174,14 +182,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
         with:
-          ref: ${{ needs.prepare.outputs.tag }}
+          ref: ${{ needs.prepare.outputs.revision }}
 
       - name: Setup Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.sum
 
       - name: Setup Rust
         if: runner.os != 'Linux'
@@ -501,7 +510,7 @@ jobs:
             release-assets/itb_${{ needs.prepare.outputs.version }}_${{ steps.archive.outputs.target }}.${{ matrix.target.archive_ext }}.sha256
 
       - name: Upload packaged artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-${{ matrix.target.name }}
           path: release-assets/*
@@ -509,17 +518,19 @@ jobs:
 
   publish:
     name: Publish Release
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     needs: [prepare, build]
 
     steps:
       - name: Checkout release source
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
         with:
-          ref: ${{ needs.prepare.outputs.tag }}
+          ref: ${{ needs.prepare.outputs.revision }}
 
       - name: Download packaged artifacts
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v6
         with:
           path: release-assets
           pattern: release-*
@@ -543,6 +554,14 @@ jobs:
             echo "Error: CHANGELOG.md has no release notes for v${VERSION}"
             exit 2
           fi
+
+      - name: Verify that the tag still identifies the tested revision
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          REVISION: ${{ needs.prepare.outputs.revision }}
+        run: |
+          git fetch --no-tags origin "refs/tags/$TAG"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$REVISION"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -580,7 +599,7 @@ jobs:
 
       - name: Checkout Homebrew tap
         if: steps.release.outputs.publish == 'true'
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
         with:
           repository: lz-wang/homebrew-tap
           ref: main
@@ -706,44 +725,17 @@ jobs:
 
   notify:
     name: Notify Release Result
-    runs-on: ubuntu-24.04
     needs: [prepare, test, build, publish, homebrew]
     if: always()
-
-    steps:
-      - name: Notify via Pushover
-        env:
-          PUSHOVER_TOKEN: ${{ secrets.PUSHOVER_TOKEN }}
-          PUSHOVER_USER: ${{ secrets.PUSHOVER_USER }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag || github.ref_name }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          MANUAL_TAG: ${{ inputs.tag }}
-        run: |
-          if [ -z "${PUSHOVER_TOKEN}" ] || [ -z "${PUSHOVER_USER}" ]; then
-            echo "PUSHOVER_TOKEN or PUSHOVER_USER is not configured; skipping notification."
-            exit 0
-          fi
-
-          MESSAGE=$(cat <<EOF
-          <b>ImageToolBox Release 通知</b>
-          <u>工作流</u>: <i>${{ github.workflow }}</i>
-          <u>校验结果</u>: ${{ needs.prepare.result == 'success' && '<font color="#00aa00"><b>success</b></font>' || format('<font color="#cc0000"><b>{0}</b></font>', needs.prepare.result) }}
-          <u>测试结果</u>: ${{ needs.test.result == 'success' && '<font color="#00aa00"><b>success</b></font>' || format('<font color="#cc0000"><b>{0}</b></font>', needs.test.result) }}
-          <u>构建结果</u>: ${{ needs.build.result == 'success' && '<font color="#00aa00"><b>success</b></font>' || format('<font color="#cc0000"><b>{0}</b></font>', needs.build.result) }}
-          <u>发布结果</u>: ${{ needs.publish.result == 'success' && '<font color="#00aa00"><b>success</b></font>' || format('<font color="#cc0000"><b>{0}</b></font>', needs.publish.result) }}
-          <u>Homebrew</u>: ${{ needs.homebrew.result == 'success' && '<font color="#00aa00"><b>success</b></font>' || format('<font color="#cc0000"><b>{0}</b></font>', needs.homebrew.result) }}
-          <u>版本</u>: <font color="#0000ff">${RELEASE_TAG}</font>
-          <u>分支/标签</u>: <i>${{ github.ref_name }}</i>
-          <u>触发人</u>: <i>${{ github.actor }}</i>
-          <a href="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}">查看运行详情</a>
-          <u>提交内容</u>:
-          ${COMMIT_MESSAGE:-${PR_TITLE:-${MANUAL_TAG:-workflow_dispatch}}}
-          EOF
-          )
-          curl -fsS https://api.pushover.net/1/messages.json \
-            --data-urlencode "token=${PUSHOVER_TOKEN}" \
-            --data-urlencode "user=${PUSHOVER_USER}" \
-            --data-urlencode "title=ImageToolBox Release 通知" \
-            --data-urlencode "html=1" \
-            --data-urlencode "message=${MESSAGE}"
+    permissions:
+      actions: read
+    uses: ./.github/workflows/notify.yml
+    with:
+      phase: release
+      version: ${{ needs.prepare.outputs.version }}
+      release_tag: ${{ needs.prepare.outputs.tag || inputs.tag || github.ref_name }}
+      revision: ${{ needs.prepare.outputs.revision }}
+      results: '{"校验":"${{ needs.prepare.result }}","测试":"${{ needs.test.result }}","构建":"${{ needs.build.result }}","发布":"${{ needs.publish.result }}","Homebrew":"${{ needs.homebrew.result }}"}'
+    secrets:
+      PUSHOVER_TOKEN: ${{ secrets.PUSHOVER_TOKEN }}
+      PUSHOVER_USER: ${{ secrets.PUSHOVER_USER }}
