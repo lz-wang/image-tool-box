@@ -58,8 +58,27 @@ jobs:
 
       - run: make ci-install
 
+      - name: Restore MinIO tools
+        id: minio
+        continue-on-error: true
+        uses: ./.github/actions/tool-cache
+        with:
+          operation: restore
+          kind: minio
+          target: linux-amd64
+
+      - name: Cache MinIO hit
+        if: steps.minio.outputs.hit == 'true'
+        run: echo "Validated MinIO cache"
+
+      - name: Cache MinIO miss
+        if: steps.minio.outputs.hit != 'true'
+        run: echo "Building MinIO from source"
+
       # 官方镜像已不可拉取；保持同一个 release，从固定源码构建测试服务。
       - name: Start MinIO
+        env:
+          ITB_MINIO_CACHE_HIT: ${{ steps.minio.outputs.hit }}
         run: bash scripts/start-ci-minio.sh
 
       - name: Check modules and vet
@@ -78,6 +97,15 @@ jobs:
 
       - name: Run MinIO CLI end-to-end tests
         run: make test-minio-cli
+
+      - name: Save MinIO tools
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.minio.outputs.hit != 'true'
+        continue-on-error: true
+        uses: ./.github/actions/tool-cache
+        with:
+          operation: save
+          kind: minio
+          target: linux-amd64
 
       - name: Share backend coverage
         id: artifact
@@ -215,19 +243,36 @@ jobs:
         if: runner.os != 'Linux'
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Restore Native tools
+        id: native
+        continue-on-error: true
+        uses: ./.github/actions/tool-cache
+        with:
+          operation: restore
+          kind: native
+          target: ${{ matrix.target.name }}
+
+      - name: Cache Native hit
+        if: steps.native.outputs.hit == 'true'
+        run: echo "Validated Native cache"
+
+      - name: Cache Native miss
+        if: steps.native.outputs.hit != 'true'
+        run: echo "Building Native from source"
+
       - name: Build bundled compression binaries (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.native.outputs.hit != 'true'
         shell: bash
         run: make bins GOARCH=${{ matrix.target.goarch }}
 
       - name: Install build dependencies (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && steps.native.outputs.hit != 'true'
         run: |
           brew update
           brew install nasm
 
       - name: Install build dependencies (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.native.outputs.hit != 'true'
         shell: pwsh
         run: |
           if (Get-Command cmake -ErrorAction SilentlyContinue) {
@@ -245,14 +290,14 @@ jobs:
           }
 
       - name: Build bundled native binaries (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && steps.native.outputs.hit != 'true'
         shell: bash
         # pngquant statically links lcms2/libpng/zlib; oxipng links only macOS
         # system libraries. scripts/verify-macos-deps.sh enforces the policy.
         run: ./scripts/build-macos-bins.sh "${{ matrix.target.goarch }}" "${{ matrix.target.bins_dir }}"
 
       - name: Build pngquant and oxipng (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.native.outputs.hit != 'true'
         shell: pwsh
         run: |
           $binsDir = "${{ matrix.target.bins_dir }}"
@@ -261,6 +306,7 @@ jobs:
           $pngquantDir = Join-Path $env:RUNNER_TEMP "pngquant"
           if (Test-Path $pngquantDir) { Remove-Item -Recurse -Force $pngquantDir }
           git clone --depth 1 --branch 3.0.3 --recursive https://github.com/kornelski/pngquant.git $pngquantDir
+          if ((git -C $pngquantDir rev-parse HEAD) -ne "53a332a58f44357b6b41842a54d74aa1e245913d") { throw "Unexpected pngquant revision" }
           $pngquantArgs = @("build", "--manifest-path", (Join-Path $pngquantDir "Cargo.toml"), "--release")
           if (Test-Path (Join-Path $pngquantDir "Cargo.lock")) { $pngquantArgs += "--locked" }
           cargo @pngquantArgs
@@ -269,13 +315,14 @@ jobs:
           $oxipngDir = Join-Path $env:RUNNER_TEMP "oxipng"
           if (Test-Path $oxipngDir) { Remove-Item -Recurse -Force $oxipngDir }
           git clone --depth 1 --branch v10.1.0 https://github.com/oxipng/oxipng.git $oxipngDir
+          if ((git -C $oxipngDir rev-parse HEAD) -ne "d54e7c04ea58170167d95d9b2b2ec07571602fe2") { throw "Unexpected oxipng revision" }
           $oxipngArgs = @("build", "--manifest-path", (Join-Path $oxipngDir "Cargo.toml"), "--release")
           if (Test-Path (Join-Path $oxipngDir "Cargo.lock")) { $oxipngArgs += "--locked" }
           cargo @oxipngArgs
           Copy-Item (Join-Path $oxipngDir "target\release\oxipng.exe") (Join-Path $binsDir "oxipng.exe")
 
       - name: Build libjpeg-turbo static tools (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.native.outputs.hit != 'true'
         shell: pwsh
         run: |
           $binsDir = "${{ matrix.target.bins_dir }}"
@@ -285,6 +332,7 @@ jobs:
 
           if (Test-Path $libjpegDir) { Remove-Item -Recurse -Force $libjpegDir }
           git clone --depth 1 --branch 3.1.3 https://github.com/libjpeg-turbo/libjpeg-turbo.git $libjpegDir
+          if ((git -C $libjpegDir rev-parse HEAD) -ne "af9c1c268520a29adf98cad5138dafe612b3d318") { throw "Unexpected libjpeg-turbo revision" }
 
           cmake -S $libjpegDir -B $buildDir -A $cmakeArch -DENABLE_SHARED=FALSE -DENABLE_STATIC=TRUE -DCMAKE_BUILD_TYPE=Release
           cmake --build $buildDir --config Release --parallel
@@ -317,7 +365,7 @@ jobs:
           }
 
       - name: Build ZXing reader (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.native.outputs.hit != 'true'
         shell: pwsh
         run: |
           $buildDir = Join-Path $env:RUNNER_TEMP "itb-zxing"
@@ -369,26 +417,45 @@ jobs:
         # even when the runner itself has the library installed.
         run: ./scripts/verify-macos-deps.sh "${{ matrix.target.goarch }}" "${{ matrix.target.bins_dir }}"
 
-      - name: Build and test native barcode contracts (Unix)
+      - name: Restore Writer tools
+        id: writer
+        continue-on-error: true
+        uses: ./.github/actions/tool-cache
+        with:
+          operation: restore
+          kind: writer
+          target: ${{ matrix.target.name }}
+
+      - name: Cache Writer hit
+        if: steps.writer.outputs.hit == 'true'
+        run: echo "Validated Writer cache"
+
+      - name: Cache Writer miss
+        if: steps.writer.outputs.hit != 'true'
+        run: echo "Building Writer from source"
+
+      - name: Build ZXing test writer (Unix)
+        if: runner.os != 'Windows' && steps.writer.outputs.hit != 'true'
+        shell: bash
+        run: |
+          cmake -S native/zxing-test-writer -B "${RUNNER_TEMP}/itb-zxing-test" \
+            -DCMAKE_BUILD_TYPE=Release ${{ matrix.target.cmake_extra_args }}
+          cmake --build "${RUNNER_TEMP}/itb-zxing-test" --parallel
+
+      - name: Test native barcode contracts (Unix)
         if: runner.os != 'Windows'
         shell: bash
         env:
           ITB_REQUIRE_BARCODE_NATIVE: "1"
           CGO_ENABLED: "0"
         run: |
-          cmake -S native/zxing-test-writer -B "${RUNNER_TEMP}/itb-zxing-test" \
-            -DCMAKE_BUILD_TYPE=Release ${{ matrix.target.cmake_extra_args }}
-          cmake --build "${RUNNER_TEMP}/itb-zxing-test" --parallel
           export ITB_TEST_ZXING_READER="${GITHUB_WORKSPACE}/${{ matrix.target.bins_dir }}/zxing-reader"
           export ITB_TEST_ZXING_WRITER="${RUNNER_TEMP}/itb-zxing-test/zxing-test-writer"
           make test-native
 
-      - name: Build and test native barcode contracts (Windows)
-        if: runner.os == 'Windows'
+      - name: Build ZXing test writer (Windows)
+        if: runner.os == 'Windows' && steps.writer.outputs.hit != 'true'
         shell: pwsh
-        env:
-          ITB_REQUIRE_BARCODE_NATIVE: "1"
-          CGO_ENABLED: "0"
         run: |
           $buildDir = Join-Path $env:RUNNER_TEMP "itb-zxing-test"
           $cmakeArch = if ("${{ matrix.target.goarch }}" -eq "arm64") { "ARM64" } else { "x64" }
@@ -396,9 +463,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Test writer configuration failed" }
           cmake --build $buildDir --config Release --parallel
           if ($LASTEXITCODE -ne 0) { throw "Test writer build failed" }
+
+      - name: Test native barcode contracts (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ITB_REQUIRE_BARCODE_NATIVE: "1"
+          CGO_ENABLED: "0"
+        run: |
+          $buildDir = Join-Path $env:RUNNER_TEMP "itb-zxing-test"
           $env:ITB_TEST_ZXING_READER = Join-Path $env:GITHUB_WORKSPACE "${{ matrix.target.bins_dir }}/zxing-reader.exe"
           $env:ITB_TEST_ZXING_WRITER = Join-Path $buildDir "Release/zxing-test-writer.exe"
-          go test ./internal/barcode ./internal/cmd ./internal/httpapi -run '^(TestNative|TestBarcode|TestAtomicGeneration|TestConcurrentNoClobber|TestGenerateCreatesParentDirectories|TestGeneratedFileMode|TestGenerationCommitFailure|TestCode128)' -v
+          go test -count=1 ./internal/barcode ./internal/cmd ./internal/httpapi -run '^(TestNative|TestBarcode|TestAtomicGeneration|TestConcurrentNoClobber|TestGenerateCreatesParentDirectories|TestGeneratedFileMode|TestGenerationCommitFailure|TestCode128)' -v
           if ($LASTEXITCODE -ne 0) { throw "Native barcode tests failed" }
 
       - name: Verify Linux ABI contract
@@ -426,7 +502,7 @@ jobs:
       - name: Test filesystem contracts (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: go test ./internal/imageio
+        run: go test -count=1 ./internal/imageio
 
       - name: Build itb (Windows)
         if: runner.os == 'Windows'
@@ -472,6 +548,24 @@ jobs:
           if ((Compare-Object $before $after -Property FullName, Length, LastWriteTimeUtc) -or (Compare-Object $beforeDirectories $afterDirectories -Property FullName, LastWriteTimeUtc)) {
             throw "Second process rewrote the persistent compression cache"
           }
+
+      - name: Save Native tools
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.native.outputs.hit != 'true'
+        continue-on-error: true
+        uses: ./.github/actions/tool-cache
+        with:
+          operation: save
+          kind: native
+          target: ${{ matrix.target.name }}
+
+      - name: Save Writer tools
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.writer.outputs.hit != 'true'
+        continue-on-error: true
+        uses: ./.github/actions/tool-cache
+        with:
+          operation: save
+          kind: writer
+          target: ${{ matrix.target.name }}
 
       - name: Resolve WebDAV archive target
         id: archive
