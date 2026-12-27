@@ -15,6 +15,7 @@ echo "Building Linux compression binaries into: $output_dir"
 
 git clone --depth 1 --branch 3.0.3 --recursive \
     https://github.com/kornelski/pngquant.git "$work_dir/pngquant"
+[[ "$(git -C "$work_dir/pngquant" rev-parse HEAD)" == "53a332a58f44357b6b41842a54d74aa1e245913d" ]]
 pngquant_lock=()
 if [[ -f "$work_dir/pngquant/Cargo.lock" ]]; then
     pngquant_lock+=(--locked)
@@ -24,6 +25,7 @@ cargo build --manifest-path "$work_dir/pngquant/Cargo.toml" --release \
 install -m 0755 "$work_dir/pngquant/target/release/pngquant" "$output_dir/pngquant"
 
 git clone --depth 1 --branch v10.1.0 https://github.com/oxipng/oxipng.git "$work_dir/oxipng"
+[[ "$(git -C "$work_dir/oxipng" rev-parse HEAD)" == "d54e7c04ea58170167d95d9b2b2ec07571602fe2" ]]
 oxipng_lock=()
 if [[ -f "$work_dir/oxipng/Cargo.lock" ]]; then
     oxipng_lock+=(--locked)
@@ -32,6 +34,7 @@ cargo build --manifest-path "$work_dir/oxipng/Cargo.toml" --release "${oxipng_lo
 install -m 0755 "$work_dir/oxipng/target/release/oxipng" "$output_dir/oxipng"
 
 git clone --depth 1 --branch 3.1.3 https://github.com/libjpeg-turbo/libjpeg-turbo.git "$work_dir/libjpeg-turbo"
+[[ "$(git -C "$work_dir/libjpeg-turbo" rev-parse HEAD)" == "af9c1c268520a29adf98cad5138dafe612b3d318" ]]
 cmake -S "$work_dir/libjpeg-turbo" -B "$work_dir/libjpeg-turbo/build" \
     -DENABLE_SHARED=FALSE \
     -DENABLE_STATIC=TRUE \
