@@ -729,6 +729,7 @@ jobs:
     if: always()
     permissions:
       actions: read
+      contents: read
     uses: ./.github/workflows/notify.yml
     with:
       phase: release
