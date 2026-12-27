@@ -14,6 +14,8 @@
 >
 > Release artifacts: macOS / Linux are packaged as `.tar.gz`, Windows as `.zip`; Windows executables and the bundled compression tools all carry the `.exe` extension.
 
+Run `make help` for local targets. Use `make ci` for the [local build and tests](docs/guides/server-en.md) without MinIO.
+
 ## Linux compatibility
 
 CI S3 acceptance uses `scripts/start-ci-minio.sh` to build a temporary test service from a fixed MinIO release source. Real integration and CLI E2E tests continue when official images are unavailable, without a third-party image replacement.

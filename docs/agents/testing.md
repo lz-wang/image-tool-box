@@ -2,6 +2,10 @@
 
 ## 本地检查
 
+- 用 `make help` 查看命令。用 `make setup` 或 `make ci-install` 按现有 go.mod 和 go.sum 准备依赖。
+- `make ci` 顺序执行依赖准备、静态检查、不含 MinIO 的测试和本地构建。它不会构建原生工具。用 `make version` 查看默认注入版本。
+- `make coverage` 对 test-unit 的范围生成非空 `coverage.out`。Build 使用这一轮测试，不重复运行 test-unit。用 `make test-race` 单独运行指定包的竞态测试。
+
 - `make fmt` 用 gofmt 改写全部 Go 文件。
 - 只读检查格式用 `make fmt-check`。
 - `make serve` 先构建，再启动 HTTP API。
@@ -16,8 +20,16 @@
 
 ## MinIO 验证
 
+- 先准备隔离的 MinIO。分别运行 `make test-minio` 和 `make test-minio-cli`。服务不可用时两项均报错。
+
 - 使用隔离实例。测试默认探测 `http://127.0.0.1:9000`。可用 `ITB_TEST_MINIO_ENDPOINT`、`ITB_TEST_MINIO_ACCESS_KEY`、`ITB_TEST_MINIO_SECRET_KEY` 指定实例及测试凭据。普通模式不可达时可跳过。CI 用 `scripts/start-ci-minio.sh` 从固定提交构建临时回环服务，设置 `ITB_REQUIRE_MINIO=1`，测试后清理。
 - `internal/s3/minio_test.go` 分别执行领域集成和编译后 CLI 端到端测试。核对上传、查询、下载、跳过、元数据、缓存控制、覆盖、校验、删除、路径寻址和分页。覆盖匹配跳过、条件上传、期望值校验、本地复用及 stdout/stderr 单 JSON 契约。
+
+## 构建报告和通知
+
+- 主分支推送和主分支手动构建通过临时制品传递覆盖率。只有 Codecov 上传任务使用 OIDC。报告生成失败会阻断构建，传输失败不阻断。PR 执行相同测试，不上传覆盖率或 WebDAV 归档，也不发送通知。
+- 构建和发布通过 `notify.yml` 分别发送一条 Pushover 汇总。汇总包含本次尝试的起止时间、耗时和阶段结果。只有上传成功才附 Codecov 链接。缺任一通知凭据时跳过。
+- 手动发布按标签检出并锁定提交。测试、构建和发布使用同一 SHA。发布前复核标签指向。为兼容旧标签，发布继续使用旧版 Makefile 已支持的目标以及原有平台命令。
 
 ## 发布
 

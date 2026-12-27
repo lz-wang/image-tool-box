@@ -1,25 +1,80 @@
+.DEFAULT_GOAL := help
+
 GO ?= go
 GO_PACKAGES ?= ./...
+VERSION ?= $(shell date +%Y-%m-%d)-$(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
+OUTPUT ?= itb
+COVERAGE_OUT ?= coverage.out
+LDFLAGS = -ldflags "-s -w $(if $(VERSION),-X main.version=$(VERSION))"
+GOOS ?= $(shell $(GO) env GOOS)
+GOARCH ?= $(shell $(GO) env GOARCH)
+UNIT_FLAGS = -skip '^TestMinIO(Integration|CLIE2E)$$'
 
-VERSION := $(shell date +%Y-%m-%d)-$(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
-LDFLAGS := -ldflags "-s -w -X main.version=$(VERSION)"
+.PHONY: help setup ci-install version ci fmt fmt-check check go-check test go-test test-unit test-race
+.PHONY: test-minio test-minio-cli test-native coverage go-coverage go-build build bins verify-bins build-full serve clean
 
-GOOS := $(shell go env GOOS)
-GOARCH := $(shell go env GOARCH)
+help:
+	@echo "make help             List available targets"
+	@echo "setup / ci-install    Resolve Go dependencies without updating go.mod or go.sum"
+	@echo "fmt / fmt-check       Format Go code / report formatting differences"
+	@echo "check / go-check      Verify modules and run go vet"
+	@echo "test / go-test        Run all tests (use an isolated MinIO endpoint)"
+	@echo "test-unit / coverage  Exclude MinIO tests, optionally write coverage.out"
+	@echo "test-race             Check concurrent code with the race detector"
+	@echo "test-minio / test-minio-cli  Require an isolated MinIO service"
+	@echo "test-native           Require a ZXing reader and test writer"
+	@echo "go-build / build      Compile packages / build itb"
+	@echo "bins / verify-bins / build-full  Build, verify or embed Linux native tools"
+	@echo "ci                    Install, check, run test-unit and build itb"
+	@echo "version / serve / clean  Show version / run HTTP server / remove generated files"
 
-# 标准检查/测试/构建入口（对齐 project-standards assets/go/go.mk）。
-# check、test 为保留的旧入口别名，CI 与文档继续使用。
+version:
+	@echo "$(VERSION)"
+
+setup: ci-install
+
+ci-install:
+	$(GO) list -mod=readonly -deps -test $(GO_PACKAGES) > /dev/null
+
+ci:
+	$(MAKE) ci-install
+	$(MAKE) check
+	$(MAKE) test-unit
+	$(MAKE) build
+
+check: go-check
 go-check:
 	$(GO) mod verify
 	$(GO) vet $(GO_PACKAGES)
 
+test: go-test
 go-test:
 	$(GO) test $(GO_PACKAGES)
 
-go-build:
-	$(GO) build $(GO_PACKAGES)
+test-unit:
+	$(GO) test $(GO_PACKAGES) $(UNIT_FLAGS)
 
-# gofmt 随 Go 工具链分发，与 go.mod 锁定的版本一致，不引入额外格式化依赖。
+coverage: go-coverage
+go-coverage:
+	@mkdir -p "$(dir $(COVERAGE_OUT))"
+	$(GO) test $(GO_PACKAGES) $(UNIT_FLAGS) -covermode=atomic -coverprofile="$(COVERAGE_OUT)"
+	@test -s "$(COVERAGE_OUT)"
+
+test-race:
+	$(GO) test -race ./internal/compress ./internal/httpapi ./internal/nativebin ./internal/barcode
+
+test-minio:
+	ITB_REQUIRE_MINIO=1 $(GO) test ./internal/s3 -run '^TestMinIOIntegration$$' -v -count=1
+
+test-minio-cli:
+	ITB_REQUIRE_MINIO=1 $(GO) test ./internal/s3 -run '^TestMinIOCLIE2E$$' -v -count=1
+
+test-native:
+	ITB_REQUIRE_BARCODE_NATIVE=1 CGO_ENABLED=0 $(GO) test ./internal/barcode ./internal/cmd ./internal/httpapi -run '^(TestNative|TestBarcode|TestAtomicGeneration|TestConcurrentNoClobber|TestGenerateCreatesParentDirectories|TestGeneratedFileMode|TestGenerationCommitFailure|TestCode128)' -v -count=1
+
+go-build:
+	CGO_ENABLED=0 $(GO) build $(GO_PACKAGES)
+
 fmt:
 	gofmt -l -w .
 
@@ -32,7 +87,7 @@ fmt-check:
 	fi
 
 build:
-	go build $(LDFLAGS) -o itb .
+	CGO_ENABLED=0 $(GO) build -trimpath $(LDFLAGS) -o "$(OUTPUT)" .
 
 bins:
 ifeq ($(GOOS),linux)
@@ -50,20 +105,12 @@ else
 	@exit 1
 endif
 
-build-full: bins verify-bins
-	go build $(LDFLAGS) -o itb .
-
-check: go-check
-
-test: go-test
-
-test-unit:
-	go test ./... -skip '^TestMinIO(Integration|CLIE2E)$$'
+build-full: bins
+	$(MAKE) verify-bins
+	$(MAKE) build
 
 serve: build
 	./itb serve
 
 clean:
-	rm -f itb
-
-.PHONY: go-check go-test go-build fmt fmt-check build bins verify-bins build-full check test test-unit serve clean
+	rm -f itb coverage.out

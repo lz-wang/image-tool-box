@@ -1,0 +1,146 @@
+name: Pushover
+on:
+  workflow_call:
+    inputs:
+      phase:
+        required: true
+        type: string
+      results:
+        required: true
+        type: string
+      version:
+        type: string
+        default: ''
+      release_tag:
+        type: string
+        default: ''
+      revision:
+        type: string
+        default: ''
+      coverage:
+        type: boolean
+        default: false
+    secrets:
+      PUSHOVER_TOKEN:
+        required: false
+      PUSHOVER_USER:
+        required: false
+permissions:
+  actions: read
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Send one summary
+        shell: python
+        env:
+          PUSHOVER_TOKEN: ${{ secrets.PUSHOVER_TOKEN }}
+          PUSHOVER_USER: ${{ secrets.PUSHOVER_USER }}
+          GH_TOKEN: ${{ github.token }}
+          PHASE: ${{ inputs.phase }}
+          RESULTS: ${{ inputs.results }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          REVISION: ${{ inputs.revision }}
+          VERSION: ${{ inputs.version }}
+          COVERAGE: ${{ inputs.coverage }}
+        run: |
+          from datetime import datetime, timedelta, timezone
+          import html
+          import json
+          import os
+          import urllib.parse
+          import urllib.request
+
+          env = os.environ
+
+          def duration(seconds):
+              hours, rest = divmod(int(seconds), 3600)
+              minutes, seconds = divmod(rest, 60)
+              return f"{hours:02}:{minutes:02}:{seconds:02}"
+
+          def timing():
+              attempt = int(env["GITHUB_RUN_ATTEMPT"])
+              base = env["GITHUB_API_URL"] + "/repos/" + env["GITHUB_REPOSITORY"]
+              url = base + f"/actions/runs/{env['GITHUB_RUN_ID']}/attempts/{attempt}/jobs"
+              headers = {"Authorization": "Bearer " + env["GH_TOKEN"],
+                         "Accept": "application/vnd.github+json"}
+              jobs = {}
+              for page in range(1, 11):
+                  request = urllib.request.Request(f"{url}?per_page=100&page={page}", headers=headers)
+                  with urllib.request.urlopen(request, timeout=5) as response:
+                      data = json.load(response)
+                  jobs.update((job["id"], job) for job in data["jobs"])
+                  if len(jobs) == data["total_count"]:
+                      break
+              else:
+                  raise ValueError("incomplete job list")
+
+              windows = []
+              local = timezone(timedelta(hours=8))
+              for job in jobs.values():
+                  # The summary job itself is still running.
+                  if job["status"] != "completed" or job["conclusion"] == "skipped":
+                      continue
+                  start, end = (datetime.fromisoformat(job[k].replace("Z", "+00:00")).astimezone(local)
+                                for k in ("started_at", "completed_at"))
+                  if end < start:
+                      raise ValueError("invalid job interval")
+                  windows.append((start, end, job["name"]))
+              first = min(start for start, _, _ in windows)
+              last = max(end for _, end, _ in windows)
+              spans = [((end - start).total_seconds(), name) for start, end, name in windows]
+              longest, name = max(spans)
+              return [f"<b>CI 耗时</b> {duration((last - first).total_seconds())}（第 {attempt} 次）",
+                      f"开始 {first:%Y-%m-%d %H:%M:%S} UTC+8",
+                      f"结束 {last:%Y-%m-%d %H:%M:%S} UTC+8",
+                      f"任务累计 {duration(sum(s for s, _ in spans))}（{len(spans)} 个）",
+                      f"最慢任务 {html.escape(name[:48])} {duration(longest)}"]
+
+          def payload():
+              token, user = env.get("PUSHOVER_TOKEN"), env.get("PUSHOVER_USER")
+              if not token or not user:
+                  return None
+              stages = json.loads(env["RESULTS"])
+              labels = {"failure": "失败", "cancelled": "取消", "skipped": "跳过", "success": "成功"}
+              if not stages or set(stages.values()) == {"skipped"}:
+                  return None
+              state = next(key for key in labels if key in stages.values())
+              phase = {"build": "构建", "release": "发布"}[env["PHASE"]]
+              repo, sha, ref = env["GITHUB_REPOSITORY"], env["GITHUB_SHA"], env["GITHUB_REF_NAME"]
+              if phase == "发布":
+                  ref = env.get("RELEASE_TAG") or ref
+                  # A failed manual tag lookup can leave only the dispatch branch SHA.
+                  sha = env.get("REVISION") or (sha if ref == env["GITHUB_REF_NAME"] else "未知")
+              root = env["GITHUB_SERVER_URL"] + "/" + repo
+              esc = html.escape
+              try:
+                  times = timing()
+              except Exception:
+                  times = ["CI 耗时及起止时间暂不可用"]
+              lines = times + [f"<b>{esc(name)}</b> {labels[value]}" for name, value in stages.items()]
+              lines += ["版本 " + esc(env["VERSION"] or ref), "分支或标签 " + esc(ref),
+                        "SHA " + esc(sha[:8]), "触发人 " + esc(env["GITHUB_ACTOR"])]
+              if phase == "构建" and env["COVERAGE"] == "true":
+                  lines.append(f'<a href="https://app.codecov.io/gh/{repo}/commit/{sha}">Codecov</a>')
+              if phase == "发布" and state == "success":
+                  tag = urllib.parse.quote(ref, safe="")
+                  lines.append(f'<a href="{root}/releases/tag/{tag}">查看 Release</a>')
+              message = "\n".join(lines)
+              if len(message) > 1024:
+                  summary = " · ".join(f"{name} {labels[v]}" for name, v in stages.items())
+                  message = "\n".join(times + [esc(summary[:80])])
+              return dict(token=token, user=user, html=1, priority=int(state == "failure"),
+                          title=f"{repo.split('/')[-1]} {phase}{labels[state]}",
+                          message=message, url=root + "/actions/runs/" + env["GITHUB_RUN_ID"],
+                          url_title="查看运行详情")
+
+          try:
+              data = payload()
+              if data:
+                  with urllib.request.urlopen("https://api.pushover.net/1/messages.json",
+                                              urllib.parse.urlencode(data).encode(), timeout=10) as response:
+                      if json.load(response).get("status") != 1:
+                          raise ValueError()
+          except Exception:
+              print("::warning::Pushover notification failed")

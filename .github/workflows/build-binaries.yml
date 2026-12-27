@@ -20,6 +20,9 @@ env:
 jobs:
   checks:
     name: Checks
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
+      version: ${{ steps.version.outputs.version }}
     runs-on: ubuntu-24.04
 
     env:
@@ -31,12 +34,20 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
+
+      - name: Resolve development version
+        id: version
+        shell: bash
+        run: echo "version=dev-$(date +%Y%m%d)-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Setup Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - run: make ci-install
 
       # 官方镜像已不可拉取；保持同一个 release，从固定源码构建测试服务。
       - name: Start MinIO
@@ -45,28 +56,27 @@ jobs:
       - name: Run unit checks
         run: |
           make check
-          go test ./... -skip '^TestMinIO(Integration|CLIE2E)$' -covermode=atomic -coverprofile=coverage.out
-          go test -race ./internal/compress ./internal/httpapi ./internal/nativebin ./internal/barcode
+          make coverage
+          make test-race
 
       # MinIO 集成/E2E 先于 Codecov 执行：功能正确性验证绝不依赖
       # 第三方 coverage 服务的可用性。
       - name: Run MinIO domain integration tests
-        run: go test ./internal/s3 -run '^TestMinIOIntegration$' -v
+        run: make test-minio
 
       - name: Run MinIO CLI end-to-end tests
-        run: go test ./internal/s3 -run '^TestMinIOCLIE2E$' -v
+        run: make test-minio-cli
 
-      # Codecov 与功能正确性解耦：coverage 上传失败（受保护分支缺
-      # CODECOV_TOKEN、第三方服务故障）只降级为警告，不得再阻断
-      # 后续检查与构建矩阵。
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v7
+      - name: Share backend coverage
+        id: artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v6
+        continue-on-error: true
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage.out
-          flags: backend
-          name: backend
-          fail_ci_if_error: false
+          name: coverage-backend-${{ github.run_attempt }}
+          path: coverage.out
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Stop MinIO
         if: always()
@@ -75,6 +85,43 @@ jobs:
             read -r minio_pid < "$RUNNER_TEMP/itb-minio/server.pid"
             kill "$minio_pid" || true
           fi
+
+  codecov:
+    name: Upload backend coverage
+    needs: checks
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.checks.outputs.artifact != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    outputs:
+      coverage: ${{ steps.report.outputs.accepted }}
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          artifact-ids: ${{ needs.checks.outputs.artifact }}
+          merge-multiple: true
+      - run: test -s coverage.out
+      - name: Upload coverage to Codecov
+        id: upload
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with:
+          use_oidc: true
+          files: coverage.out
+          flags: backend
+          name: backend
+          disable_search: true
+          fail_ci_if_error: true
+      - name: Record successful upload
+        id: report
+        if: steps.upload.outcome == 'success'
+        run: echo "accepted=true" >> "$GITHUB_OUTPUT"
 
   build:
     name: ${{ matrix.target.name }}
@@ -135,17 +182,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Resolve development version
-        id: version
-        shell: bash
-        run: echo "version=dev-$(date +%Y%m%d)-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+        uses: actions/checkout@v6
 
       - name: Setup Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.sum
 
       - name: Setup Rust
         if: runner.os != 'Linux'
@@ -154,7 +197,7 @@ jobs:
       - name: Build bundled compression binaries (Linux)
         if: runner.os == 'Linux'
         shell: bash
-        run: ./scripts/build-linux-bins-container.sh "${{ matrix.target.goarch }}" "${{ matrix.target.bins_dir }}"
+        run: make bins GOARCH=${{ matrix.target.goarch }}
 
       - name: Install build dependencies (macOS)
         if: runner.os == 'macOS'
@@ -317,7 +360,7 @@ jobs:
           cmake --build "${RUNNER_TEMP}/itb-zxing-test" --parallel
           export ITB_TEST_ZXING_READER="${GITHUB_WORKSPACE}/${{ matrix.target.bins_dir }}/zxing-reader"
           export ITB_TEST_ZXING_WRITER="${RUNNER_TEMP}/itb-zxing-test/zxing-test-writer"
-          go test ./internal/barcode ./internal/cmd ./internal/httpapi -run '^(TestNative|TestBarcode|TestAtomicGeneration|TestConcurrentNoClobber|TestGenerateCreatesParentDirectories|TestGeneratedFileMode|TestGenerationCommitFailure|TestCode128)' -v
+          make test-native
 
       - name: Build and test native barcode contracts (Windows)
         if: runner.os == 'Windows'
@@ -340,7 +383,7 @@ jobs:
       - name: Verify Linux ABI contract
         if: runner.os == 'Linux'
         shell: bash
-        run: ./scripts/verify-linux-abi.sh "${{ matrix.target.goarch }}" "${{ matrix.target.bins_dir }}"
+        run: make verify-bins GOARCH=${{ matrix.target.goarch }}
 
       - name: Build itb (Unix)
         if: runner.os != 'Windows'
@@ -350,7 +393,7 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           mkdir -p dist/${{ matrix.target.name }}
-          go build -trimpath -ldflags "-s -w" -o dist/${{ matrix.target.name }}/itb .
+          make build VERSION= OUTPUT=dist/${{ matrix.target.name }}/itb
 
       - name: Verify macOS compression end-to-end
         if: runner.os == 'macOS'
@@ -421,17 +464,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          archive="release-assets/itb_${{ steps.version.outputs.version }}_${{ steps.archive.outputs.target }}.tar.gz"
+          archive="release-assets/itb_${{ needs.checks.outputs.version }}_${{ steps.archive.outputs.target }}.tar.gz"
           mkdir -p release-assets
           cp LICENSE LICENSE-THIRD-PARTY.md "dist/${{ matrix.target.name }}/"
           tar -C dist -czf "${archive}" "${{ matrix.target.name }}"
-          sha256sum "${archive}" > "${archive}.sha256"
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "${archive}" > "${archive}.sha256"
+          else
+            shasum -a 256 "${archive}" > "${archive}.sha256"
+          fi
 
       - name: Package WebDAV archive (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $archive = "release-assets/itb_${{ steps.version.outputs.version }}_${{ steps.archive.outputs.target }}.zip"
+          $archive = "release-assets/itb_${{ needs.checks.outputs.version }}_${{ steps.archive.outputs.target }}.zip"
           New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
           Copy-Item -Path LICENSE, LICENSE-THIRD-PARTY.md -Destination "dist/${{ matrix.target.name }}/"
           Compress-Archive -Path "dist/${{ matrix.target.name }}/*" -DestinationPath $archive
@@ -439,16 +486,17 @@ jobs:
           [System.IO.File]::WriteAllText("$archive.sha256", "$hash  $(Split-Path -Leaf $archive)`n", [System.Text.UTF8Encoding]::new($false))
 
       - name: Upload archive and checksum to WebDAV
+        if: github.event_name != 'pull_request'
         continue-on-error: true
         uses: bxb100/action-upload-webdav@v1
         with:
           webdav_address: ${{ secrets.WEBDAV_SERVER }}
           webdav_username: ${{ secrets.WEBDAV_USERNAME }}
           webdav_password: ${{ secrets.WEBDAV_PASSWORD }}
-          webdav_upload_path: "/Shares/github/${{ github.repository }}/${{ steps.version.outputs.version }}"
+          webdav_upload_path: "/Shares/github/${{ github.repository }}/${{ needs.checks.outputs.version }}"
           files: |
-            release-assets/itb_${{ steps.version.outputs.version }}_${{ steps.archive.outputs.target }}.${{ matrix.target.archive_ext }}
-            release-assets/itb_${{ steps.version.outputs.version }}_${{ steps.archive.outputs.target }}.${{ matrix.target.archive_ext }}.sha256
+            release-assets/itb_${{ needs.checks.outputs.version }}_${{ steps.archive.outputs.target }}.${{ matrix.target.archive_ext }}
+            release-assets/itb_${{ needs.checks.outputs.version }}_${{ steps.archive.outputs.target }}.${{ matrix.target.archive_ext }}.sha256
 
       - name: Upload binary artifact
         uses: actions/upload-artifact@v6
@@ -459,37 +507,16 @@ jobs:
 
   notify:
     name: Notify Build Result
-    runs-on: ubuntu-24.04
-    needs: build
-    if: always()
-
-    steps:
-      - name: Notify via Pushover
-        env:
-          PUSHOVER_TOKEN: ${{ secrets.PUSHOVER_TOKEN }}
-          PUSHOVER_USER: ${{ secrets.PUSHOVER_USER }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          if [ -z "${PUSHOVER_TOKEN}" ] || [ -z "${PUSHOVER_USER}" ]; then
-            echo "PUSHOVER_TOKEN or PUSHOVER_USER is not configured; skipping notification."
-            exit 0
-          fi
-
-          MESSAGE=$(cat <<EOF
-          <b>ImageToolBox CI 通知</b>
-          <u>工作流</u>: <i>${{ github.workflow }}</i>
-          <u>构建结果</u>: ${{ needs.build.result == 'success' && '<font color="#00aa00"><b>success</b></font>' || format('<font color="#cc0000"><b>{0}</b></font>', needs.build.result) }}
-          <u>分支</u>: <i>${{ github.ref_name }}</i>
-          <u>触发人</u>: <i>${{ github.actor }}</i>
-          <a href="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}">查看运行详情</a>
-          <u>提交内容</u>:
-          ${COMMIT_MESSAGE:-${PR_TITLE:-workflow_dispatch}}
-          EOF
-          )
-          curl -fsS https://api.pushover.net/1/messages.json \
-            --data-urlencode "token=${PUSHOVER_TOKEN}" \
-            --data-urlencode "user=${PUSHOVER_USER}" \
-            --data-urlencode "title=ImageToolBox CI 通知" \
-            --data-urlencode "html=1" \
-            --data-urlencode "message=${MESSAGE}"
+    needs: [checks, codecov, build]
+    if: always() && github.event_name != 'pull_request'
+    permissions:
+      actions: read
+    uses: ./.github/workflows/notify.yml
+    with:
+      phase: build
+      version: ${{ needs.checks.outputs.version }}
+      coverage: ${{ needs.codecov.outputs.coverage == 'true' }}
+      results: '{"检查":"${{ needs.checks.result }}","构建":"${{ needs.build.result }}"}'
+    secrets:
+      PUSHOVER_TOKEN: ${{ secrets.PUSHOVER_TOKEN }}
+      PUSHOVER_USER: ${{ secrets.PUSHOVER_USER }}

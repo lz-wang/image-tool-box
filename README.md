@@ -14,6 +14,8 @@
 >
 > Release 产物中，macOS / Linux 使用 `.tar.gz`，Windows 使用 `.zip`；Windows 可执行文件和内置压缩工具均带 `.exe` 扩展名。
 
+用 `make help` 查看本地命令。用 `make ci` 执行[本地检查、测试和构建](docs/guides/server.md)，无需启动 MinIO。
+
 ## Linux 兼容性
 
 CI 的 S3 验收通过 `scripts/start-ci-minio.sh` 从固定 MinIO release 源码构建临时测试服务；官方镜像不可用时仍执行真实集成测试与 CLI E2E，不依赖第三方镜像替代品。

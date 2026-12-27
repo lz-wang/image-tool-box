@@ -7,3 +7,4 @@ itb
 !skills/image-tool-box/**
 .codegraph
 .playwright-cli/
+/coverage.out

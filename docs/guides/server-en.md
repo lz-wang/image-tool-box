@@ -64,10 +64,17 @@ curl -H "Authorization: Bearer $ITB_API_TOKEN" \
 <summary>Building from source</summary>
 
 ```bash
-make build    # Compile itb
-make serve    # Build and start the HTTP API
-make check    # go mod verify + go vet
-make test     # go test
+make help        # List local targets
+make setup       # Resolve Go dependencies
+make ci          # Install, check, run test-unit and build itb
+make build       # Compile itb
+make serve       # Build and start the HTTP API
+make check       # Verify modules and run go vet
+make test        # Run all tests with an isolated MinIO service
+make coverage    # Write coverage.out without MinIO tests
+make test-race   # Run the selected race tests
 ```
+
+The local build embeds tools already present in `bins/`. For Linux, `make build-full` builds and checks the tools before compilation. See [Native tools](../agents/build-bins.md) for platform requirements.
 
 </details>
