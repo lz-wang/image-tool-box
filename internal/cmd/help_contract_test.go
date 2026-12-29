@@ -89,7 +89,7 @@ func assertNoHan(t *testing.T, out string) {
 func TestRootHelpContract(t *testing.T) {
 	out := helpOutput(t)
 
-	for _, name := range []string{"compress", "resize", "crop", "rotate", "convert", "watermark", "compare", "inspect", "s3", "serve", "version"} {
+	for _, name := range []string{"animation", "compress", "resize", "crop", "rotate", "convert", "watermark", "compare", "inspect", "s3", "serve", "version"} {
 		assertContains(t, out, name)
 	}
 	assertNotContains(t, out, "功能:")
@@ -150,6 +150,7 @@ func TestConvertHelpContract(t *testing.T) {
 		"<src>",
 		"<dst>",
 		"determined only by the <dst>",
+		"--frame",
 		".jpg / .jpeg / .png / .webp",
 		"JPEG/WebP output quality",
 		"ignored for PNG",
@@ -263,6 +264,7 @@ func TestInspectHelpContract(t *testing.T) {
 		"--no-detail",
 		"plain prints the SHA-256 only",
 		"--full-decode",
+		"--frames",
 		"<src>",
 		"Detailed metadata and all hashes are included by",
 		"read-only",

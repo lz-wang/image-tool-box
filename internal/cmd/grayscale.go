@@ -18,6 +18,8 @@ func newGrayscaleCommand() *cli.Command {
 		Category:  categoryImageTransforms,
 		ArgsUsage: "<src> [dst]",
 		Description: `Convert a JPEG, PNG, or WebP image to opaque grayscale.
+Multi-frame GIF, animated WebP and APNG keep their animation.
+Use .gif, .webp, .png or .apng for animated output.
 
 DEFAULTS:
   Writes <name>_grayscale.png, with 256 levels and no dithering.
@@ -28,8 +30,8 @@ CONSTRAINTS:
   Dithering requires fewer than 256 levels. FS uses serpentine scanning;
   ordered uses a fixed 4x4 Bayer matrix. Resize before dithering.
   --background must be opaque (#RGB/#RRGGBB/#RRGGBBAA).
-  Output format comes from [dst]: .png/.jpg/.jpeg/.webp.
-  PNG uses Gray8 even with fewer levels; JPEG/WebP may store multiple channels
+  Still output format comes from [dst]: .png/.jpg/.jpeg/.webp.
+  Static PNG uses Gray8 even with fewer levels; JPEG/WebP may store multiple channels
   and lossy encoding may change the quantized values.
   --lossless is allowed for PNG/WebP; PNG ignores quality.
   Dimensions are unchanged; JPEG EXIF Orientation is normalized.

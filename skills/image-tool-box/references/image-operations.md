@@ -4,7 +4,7 @@
 
 ## 输入与输出
 
-`resize`、`crop`、`rotate`、`convert`、`grayscale`、`watermark` 及 `compare` 接受 JPEG/PNG/WebP；GIF/BMP/TIFF 不用于这些操作，也不会将动画 GIF 静默截为首帧。JPEG 的 EXIF 方向会先应用到像素，因此裁剪、缩放和比较使用实际显示方向的逻辑尺寸。
+`resize`、`crop`、`rotate`、`convert`、`grayscale`、`watermark` 及 `compare` 接受 JPEG/PNG/WebP 静图。处理多帧 GIF、APNG 和动态 WebP 时先读[动图处理](animation.md)。单帧 GIF、BMP、TIFF 不用于常规变换。JPEG 的 EXIF 方向会先应用到像素，因此裁剪、缩放和比较使用实际显示方向的逻辑尺寸。
 
 默认保留原图。省略输出路径时，变换命令在文件名中添加 `_compressed`、`_cropped`、`_resized`、`_rotated` 或 `_watermarked`；`convert` 必须显式提供输出路径。已有独立输出可能被替换，执行前检查所选路径；输出不得指向任何输入的同一实际文件。
 
@@ -20,7 +20,7 @@ itb compress --format json photo.png compressed.png
 
 仅在明确要求覆盖原图时使用 `itb compress --in-place photo.jpg`；它不能与输出路径同时使用。
 
-PNG 使用 `pngquant → oxipng`，JPEG 使用 `djpeg → cjpeg`。结果先写同目录临时文件，再原子提交；失败不留半成品并保留已有目标。
+静态 PNG 使用 `pngquant → oxipng`，JPEG 使用 `djpeg → cjpeg`。结果先写同目录临时文件，再原子提交；失败不留半成品并保留已有目标。
 
 原生压缩器失败带结构化错误码：缺少动态库依赖（dyld `Library not loaded`、glibc 符号缺失）为 `E_NATIVE_DEPENDENCY`，无法启动或架构不匹配为 `E_NATIVE_UNAVAILABLE`，均 `retryable=false`（确定性环境故障，重试无意义）；消息携带工具名、缺失库名与修复指引（升级 itb；macOS lcms2 场景临时 `brew install little-cms2`）。普通压缩失败（如输入数据损坏）仍为 `E_INTERNAL`。
 
@@ -104,7 +104,7 @@ itb grayscale --levels 16 --dither fs resized.png eink.png
 
 - 默认 `<name>_grayscale.png`、256 灰阶、无抖动，保持逻辑尺寸；目标扩展名决定 PNG/JPEG/WebP 编码。
 - `--levels`：2/4/16/256；`--dither`：none/fs/ordered，抖动要求少于 256 灰阶。FS 为蛇形误差扩散，ordered 为 Bayer 4×4；先缩放后抖动。
-- 所有输出格式均先将透明度合成到 `--background`（默认白色），颜色必须不透明。PNG 输出 Gray8，16 灰阶不代表 Gray4 打包。
+- 所有输出格式均先将透明度合成到 `--background`（默认白色），颜色必须不透明。静态 PNG 输出 Gray8，16 灰阶不代表 Gray4 打包。
 - `-q, --quality` 默认 90，范围 1–100，PNG 忽略；`--lossless` 启用无损 WebP，对 PNG 无额外效果，JPEG 拒绝。有损编码可能改变离散灰度值，需要精确灰阶时使用 PNG 或无损 WebP。
 - 成功输出文本；`--format json` 仅令失败返回 `itb.error.v1`。完整暂存后替换输出，提交前失败保留旧目标；Unix 原子替换，Windows 不保证原子性。
 - 墨水屏照片先试 16 灰阶 + FS，文字/漫画先试无抖动；在目标设备检查结果。无设备 Profile、亮度/对比度调整或硬件像素打包功能。
@@ -150,13 +150,13 @@ itb inspect --hash sha256 --hash crc32 --no-detail --format json photo.jpg
 itb inspect --strict --full-decode --format json photo.png
 ```
 
-`inspect` 是只读检查。格式来自文件内容，能识别 PNG/JPEG/GIF/WebP/BMP/TIFF/SVG；前六种可解码，SVG 只识别和校验结构，不作栅格解码，没有显式宽高的合法 SVG 也可识别。
+`inspect` 是只读检查。格式来自文件内容，能识别 PNG/APNG/JPEG/GIF/WebP/BMP/TIFF/SVG；前七种可解码，SVG 只识别和校验结构，不作栅格解码，没有显式宽高的合法 SVG 也可识别。
 
 - `--format` 支持 `table`（默认）、`json`、`plain`；`plain` 只输出 SHA-256。
 - `--no-detail` 跳过详细信息，`--no-hash` 跳过哈希。
 - `--hash` 可重复选择 `sha256` / `sha1` / `md5` / `crc32`；默认计算全部，不与 `--no-hash` 同用。单遍读取后检查可观察变化，变化时报 `E_SOURCE_CHANGED`。
 - `--strict` 让解析错误变为命令失败；SVG 会完整校验 XML 结构。
-- 上传前用 `--strict --full-decode` 逐帧检查 GIF 和动态 WebP。任一帧解码失败时命令失败。全部通过后，`image.frame_count` 给出帧数。旧版 itb 仅解码 WebP 首帧，无法报告动态 WebP 的帧数。
+- 上传前用 `--strict --full-decode` 逐帧检查 GIF、APNG 和动态 WebP。任一帧解码失败时命令失败。全部通过后，`image.frame_count` 给出帧数。旧版 itb 仅解码 WebP 首帧，无法报告动态 WebP 的帧数。
 
 JSON 契约为 `itb.inspect.v3`。`content` 包含 `format`、`canonical_extension`、`mime_type`、`recognized`、`decode_supported`、`full_decode_supported`、`extension_matches`；另有 `decode_config_ok`、`full_decode_ok`、`frame_count`、`animation_known`、`animated`。完整解码状态有成功、失败和未执行三种情形；不要把合法 SVG 的 `decode_supported=false` 当成损坏。
 

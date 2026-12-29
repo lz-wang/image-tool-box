@@ -18,6 +18,8 @@ func newRotateCommand() *cli.Command {
 		ArgsUsage: "<src> [dst]",
 		Description: `Rotate a JPEG, PNG, or WebP image by an arbitrary
 angle.
+Multi-frame GIF, animated WebP and APNG keep their animation.
+Use .gif, .webp, .png or .apng for animated output.
 
 DEFAULTS:
   If [dst] is omitted, writes <name>_rotated.<ext>.

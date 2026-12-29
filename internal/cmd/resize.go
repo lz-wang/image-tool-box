@@ -18,6 +18,8 @@ func newResizeCommand() *cli.Command {
 		Category:  categoryImageTransforms,
 		ArgsUsage: "<src> [dst]",
 		Description: `Resize a JPEG, PNG, or WebP image.
+Multi-frame GIF, animated WebP and APNG keep their animation.
+Use .gif, .webp, .png or .apng for animated output.
 
 DEFAULTS:
   If [dst] is omitted, writes <name>_resized.<ext>.

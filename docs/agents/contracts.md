@@ -14,6 +14,13 @@
 - HTTP 生成使用标量字段和 `GeneratePlan` 检查完整输出。解码先 Probe，再检查输入。两者均在像素分配前检查尺寸、像素数和工作集。解码通过后才执行 `OpenStatic`。JSON 的 path 只含清洗过的客户端文件名。
 - 六平台 CI 必测 Micro QR 和 rMQR。`native/zxing-test-writer` 仅为测试生成临时样本，不得安装、嵌入或发布。
 
+## 动图
+
+- `internal/animation` 在分配画布前检查尺寸、帧数、累计像素和工作集。每次读取的画布仅在下次 `Next` 前有效。先按偏移、混合与处置方式合成，再调用单帧变换。
+- 默认保留动画。仅 `convert --frame` 和 `animation extract` 显式输出静图。单帧 GIF 仍不走常规变换。水印素材和条码解码只接受静图。
+- `inspect --frames` 隐含完整解码。所有帧成功后才能发布帧数和时间轴字段。APNG 独立默认图像不计入帧数。播放次数含首次，0 为无限。
+- 动画编码完成后复查尺寸、播放次数、帧数、量化后的逐帧时长及可解码性。`compress` 基于快照操作，16 位 APNG 或无体积收益时保留原字节。见[动图处理](../guides/animation.md)。
+
 ## 图像比较
 
 - 保持 `internal/compare` 的指标数学定义。不得按图像大小或兼容需求隐式更改。
@@ -22,12 +29,12 @@
 - MS-SSIM 固定五尺度和 Wang 权重，按 2×2 均值降采样，半除向上取整。短边至少 161 像素，禁止对小图自动减少尺度。
 - 尺寸不同直接报错，不隐式缩放、裁切或补边。图像相同时 PSNR 输出 `+Inf`。
 - 两图不透明时比较 RGB。任一像素 alpha 不等于 255 时，比较预乘 RGB 和 A。
-- 只通过 CLI 提供比较。用 `imageio.OpenStatic` 读取输入并归一化 JPEG EXIF 方向。
+- 只通过 CLI 提供比较。静图用 `imageio.OpenStatic` 读取并归一化 JPEG EXIF 方向。两段动画的画布及时间轴必须一致。PSNR 汇总所有帧的平方误差和样本数，SSIM 与 MS-SSIM 取帧平均。
 
 ## 灰度转换
 
 - `internal/grayscale` 负责默认值、校验、BT.601 风格非线性亮度、透明度合成、量化与抖动。输出零原点的 `*image.Gray`，逻辑尺寸不变。
-- 默认 256 灰阶、不透明白底、无抖动。2、4、16 灰阶支持蛇形 FS（两行 float64 误差缓存）和固定 Bayer 4×4。PNG 始终使用 Gray8。有损编码可能改变离散灰度值。
+- 默认 256 灰阶、不透明白底、无抖动。2、4、16 灰阶支持蛇形 FS（两行 float64 误差缓存）和固定 Bayer 4×4。静态 PNG 始终使用 Gray8。有损编码可能改变离散灰度值。
 - CLI 和 HTTP 都经 `ConvertFile` 处理 JPEG、PNG、WebP，归一化 EXIF 并合成不透明背景。拒绝同文件和链接别名。按最终扩展名编码，在同目录完整暂存，再替换目标。提交前失败保留旧目标。
 - HTTP 的 `to` 只供适配层使用，默认 png。Probe 后、完整解码前用 `ResolveWorkingSet` 估算 `12WH`，FS 另加 `16(W+2)`。该估算不限制进程总内存。CLI 默认输出 `<name>_grayscale.png`，成功返回文本，`--format json` 只改变失败输出。
 
@@ -47,8 +54,8 @@
 | Schema | 输出面 | 要点 |
 |--------|--------|------|
 | `itb.error.v1` | 所有命令 `--format json` 失败时的 stdout | `schema_version` / `operation` / `error{code,message,retryable,http_status,provider_code}`；稳定 `E_*` 错误码清单见 `internal/cmd/error.go`；stdout 恰好一份 JSON，stderr 不重复 |
-| `itb.inspect.v3` | `inspect --format json` | 新增 `content` 内容识别对象（format/canonical_extension/mime_type/recognized/decode_supported/full_decode_supported/extension_matches）；保留 `decode_config_ok`/`full_decode_ok`/`frame_count`/`animation_known`/`animated` |
-| `itb.compress.v1` | `compress --format json` | input/output（path/format/size/sha256）、quality、processor（`pngquant+oxipng` / `djpeg+cjpeg` 固定命名）、elapsed_ms |
+| `itb.inspect.v3` | `inspect --format json` | 新增 `content` 内容识别对象（format/canonical_extension/mime_type/recognized/decode_supported/full_decode_supported/extension_matches）；保留 `decode_config_ok`/`full_decode_ok`/`frame_count`/`animation_known`/`animated`。完整解码可含时长、播放次数、帧率等，`--frames` 增加逐帧信息 |
+| `itb.compress.v1` | `compress --format json` | input/output（path/format/size/sha256）、quality、processor（静图 `pngquant+oxipng` / `djpeg+cjpeg`，动图 `animation-gif` / `animation-webp` / `animation-apng` / `animation-original`）、elapsed_ms |
 | `itb.barcode.generate.v1` | `barcode generate --format json` | symbology/data/encoded_text/draw_text、QR 选项、output（path/format/width/height/size_bytes） |
 | `itb.barcode.decode.v1` | `barcode decode --format json`、HTTP decode | input（path/width/height）、codes（text/symbology/points）；空数组成功 |
 | `itb.s3.list.v2` | `s3 list --format json` | 结构化对象（bucket/prefix/complete/count/pages/next_continuation_token/objects）；v1 为裸数组 |
