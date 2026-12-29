@@ -100,7 +100,7 @@ func compressImage(ctx context.Context, f form, dir string, _ Config) (string, s
 	result, err := compress.CompressFile(ctx, input.Path, output, compress.FileOptions{Quality: quality})
 	return output, input.OriginalName, result.InputSize, err
 }
-func resizeImage(_ context.Context, f form, dir string, cfg Config) (string, string, int64, error) {
+func resizeImage(ctx context.Context, f form, dir string, cfg Config) (string, string, int64, error) {
 	input, err := f.input("width", "height", "percent", "mode", "anchor", "filter")
 	if err != nil {
 		return "", "", 0, err
@@ -113,7 +113,7 @@ func resizeImage(_ context.Context, f form, dir string, cfg Config) (string, str
 	if err != nil {
 		return "", "", 0, err
 	}
-	opts := resize.Options{Width: width, Height: height, Percent: f.values["percent"], Mode: resize.Mode(f.values["mode"]), Anchor: f.values["anchor"], Filter: f.values["filter"]}
+	opts := resize.Options{Runtime: animation.Runtime{Context: ctx, MaxWorkingBytes: cfg.MaxWorkingBytes}, Width: width, Height: height, Percent: f.values["percent"], Mode: resize.Mode(f.values["mode"]), Anchor: f.values["anchor"], Filter: f.values["filter"]}
 	// 先用领域 Resolve 推导真实输出尺寸（含 percent/fit/fill 语义），
 	// 再对计划输出做资源准入，杜绝通过参数放大绕过限制。
 	info, err := imageio.Probe(input.Path)
@@ -132,17 +132,17 @@ func resizeImage(_ context.Context, f form, dir string, cfg Config) (string, str
 	err = resize.ResizeFile(input.Path, output, opts)
 	return output, name, fileSize(input.Path), err
 }
-func cropImage(_ context.Context, f form, dir string, _ Config) (string, string, int64, error) {
+func cropImage(ctx context.Context, f form, dir string, cfg Config) (string, string, int64, error) {
 	input, err := f.input("anchor", "width", "height")
 	if err != nil {
 		return "", "", 0, err
 	}
 	name := imageio.SuffixedName(input.OriginalName, "_cropped", "")
 	output := resultPath(dir, input.Path)
-	_, err = crop.CropFile(input.Path, output, crop.Options{Anchor: crop.Anchor(f.values["anchor"]), Width: f.values["width"], Height: f.values["height"]})
+	_, err = crop.CropFile(input.Path, output, crop.Options{Runtime: animation.Runtime{Context: ctx, MaxWorkingBytes: cfg.MaxWorkingBytes}, Anchor: crop.Anchor(f.values["anchor"]), Width: f.values["width"], Height: f.values["height"]})
 	return output, name, fileSize(input.Path), err
 }
-func rotateImage(_ context.Context, f form, dir string, cfg Config) (string, string, int64, error) {
+func rotateImage(ctx context.Context, f form, dir string, cfg Config) (string, string, int64, error) {
 	input, err := f.input("angle")
 	if err != nil {
 		return "", "", 0, err
@@ -154,7 +154,7 @@ func rotateImage(_ context.Context, f form, dir string, cfg Config) (string, str
 	if angle == nil {
 		return "", "", 0, fmt.Errorf("angle is required")
 	}
-	opts := rotate.Options{Angle: *angle}
+	opts := rotate.Options{Runtime: animation.Runtime{Context: ctx, MaxWorkingBytes: cfg.MaxWorkingBytes}, Angle: *angle}
 	// 先用领域 Resolve 推导旋转后的输出尺寸（任意角度可能扩大画布），
 	// 再对计划输出做资源准入，杜绝先分配画布再发现超限。
 	info, err := imageio.Probe(input.Path)
@@ -218,7 +218,7 @@ func convertImage(ctx context.Context, f form, dir string, cfg Config) (string, 
 	err = convert.ConvertFile(input.Path, output, convert.Options{Runtime: animation.Runtime{Context: ctx, MaxWorkingBytes: cfg.MaxWorkingBytes}, Frame: frame, Quality: quality, Lossless: lossless, Background: f.values["background"]})
 	return output, name, fileSize(input.Path), err
 }
-func watermarkImage(_ context.Context, f form, dir string, cfg Config) (string, string, int64, error) {
+func watermarkImage(ctx context.Context, f form, dir string, cfg Config) (string, string, int64, error) {
 	input, err := f.inputWithFiles([]string{"image", "font"}, "text", "mode", "color", "space", "angle", "opacity", "font-size", "position", "margin", "scale")
 	if err != nil {
 		return "", "", 0, err
@@ -247,7 +247,7 @@ func watermarkImage(_ context.Context, f form, dir string, cfg Config) (string, 
 	if err != nil {
 		return "", "", 0, err
 	}
-	opts := watermark.Options{Text: f.values["text"], ImagePath: f.file("image"), Mode: watermark.Mode(f.values["mode"]), Position: watermark.Position(f.values["position"]), Color: f.values["color"], FontPath: f.file("font"), Opacity: opacity, FontSize: intPtr(f.values["font-size"], fontSize), Space: intPtr(f.values["space"], space), Angle: intPtr(f.values["angle"], angle), Margin: margin, Scale: scale}
+	opts := watermark.Options{Runtime: animation.Runtime{Context: ctx, MaxWorkingBytes: cfg.MaxWorkingBytes}, Text: f.values["text"], ImagePath: f.file("image"), Mode: watermark.Mode(f.values["mode"]), Position: watermark.Position(f.values["position"]), Color: f.values["color"], FontPath: f.file("font"), Opacity: opacity, FontSize: intPtr(f.values["font-size"], fontSize), Space: intPtr(f.values["space"], space), Angle: intPtr(f.values["angle"], angle), Margin: margin, Scale: scale}
 	// 领域 Normalize/Validate 提前拦截非法参数，语义与 CLI 完全一致。
 	opts.Normalize()
 	if err := opts.Validate(); err != nil {

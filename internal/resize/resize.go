@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/disintegration/imaging"
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/imageio"
 )
 
@@ -21,6 +22,7 @@ const (
 )
 
 type Options struct {
+	Runtime animation.Runtime
 	Width   int
 	Height  int
 	Percent string
@@ -30,12 +32,17 @@ type Options struct {
 }
 
 func ResizeFile(inputPath, outputPath string, opts Options) error {
-	if err := imageio.RejectSameFile(inputPath, outputPath); err != nil {
+	seq, err := animation.ForTransform(inputPath, outputPath, opts.Runtime)
+	if err != nil {
 		return err
 	}
-
-	// 输入统一走 imageio.OpenStatic：仅 JPEG/PNG/WebP，JPEG EXIF
-	// Orientation 烘焙进像素，解码尺寸与 Probe 的逻辑尺寸一致
+	if seq != nil {
+		plan, err := Resolve(image.Rect(0, 0, seq.Width, seq.Height), opts)
+		if err != nil {
+			return err
+		}
+		return seq.Save(outputPath, animation.EncodeOptions{Width: plan.Width, Height: plan.Height, Lossless: true, Apply: func(im image.Image) (image.Image, error) { return Apply(im, opts) }})
+	}
 	img, err := imageio.OpenStatic(inputPath)
 	if err != nil {
 		return err

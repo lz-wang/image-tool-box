@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/urfave/cli/v3"
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/imageio"
 	"imagetoolbox/internal/watermark"
 )
@@ -150,7 +151,7 @@ func runWatermark(ctx context.Context, cmd *cli.Command) error {
 	fontSize := cmd.Int("font-size")
 	margin := cmd.Float("margin")
 	scale := cmd.Float("scale")
-	err = watermark.AddFile(inputFile, outputPath, watermark.Options{
+	err = watermark.AddFile(inputFile, outputPath, watermark.Options{Runtime: animation.Runtime{Context: ctx},
 		Text:      cmd.String("text"),
 		ImagePath: cmd.String("image"),
 		Mode:      watermark.Mode(cmd.String("mode")),

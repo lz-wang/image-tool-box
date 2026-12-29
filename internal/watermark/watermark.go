@@ -17,6 +17,7 @@ import (
 	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/imageio"
 )
 
@@ -44,22 +45,20 @@ type RepeatOptions struct {
 
 // PositionOptions options for position watermark mode.
 type PositionOptions struct {
-	Opacity       *float64
-	Position      Position
-	FontPath      string
-	FontSize      *int
-	Color         *string
-	MarginRatio   *float64
-	JPGBackground *color.NRGBA
+	Opacity     *float64
+	Position    Position
+	FontPath    string
+	FontSize    *int
+	Color       *string
+	MarginRatio *float64
 }
 
 type ImageOptions struct {
-	ImagePath     string
-	Opacity       *float64
-	Position      Position
-	ScaleRatio    *float64
-	MarginRatio   *float64
-	JPGBackground *color.NRGBA
+	ImagePath   string
+	Opacity     *float64
+	Position    Position
+	ScaleRatio  *float64
+	MarginRatio *float64
 }
 
 // Mode selects the text watermark layout.
@@ -73,6 +72,7 @@ const (
 // Options describes a complete file-level watermark operation. Pointer fields
 // preserve the distinction between an omitted option and an explicit zero.
 type Options struct {
+	Runtime   animation.Runtime
 	Text      string
 	ImagePath string
 	Mode      Mode
@@ -165,27 +165,48 @@ func AddFile(inputPath, outputPath string, opts Options) error {
 	if err := opts.Validate(); err != nil {
 		return err
 	}
-	if err := imageio.RejectSameFile(inputPath, outputPath); err != nil {
+	seq, err := animation.ForTransform(inputPath, outputPath, opts.Runtime)
+	if err != nil {
 		return err
 	}
-
+	var logo image.Image
 	if strings.TrimSpace(opts.ImagePath) != "" {
 		if err := imageio.RejectSameFile(opts.ImagePath, outputPath); err != nil {
 			return fmt.Errorf("watermark image and output: %w", err)
 		}
-		_, err := addImageWatermark(inputPath, outputPath, &ImageOptions{
+		logo, err = imageio.OpenStatic(opts.ImagePath)
+		if err != nil {
+			return fmt.Errorf("watermark image: %w", err)
+		}
+	}
+	apply := func(base image.Image) (image.Image, error) { return render(base, logo, opts) }
+	if seq != nil {
+		return seq.Save(outputPath, animation.EncodeOptions{Lossless: true, Apply: apply})
+	}
+	base, err := imageio.OpenStatic(inputPath)
+	if err != nil {
+		return err
+	}
+	result, err := apply(base)
+	if err != nil {
+		return err
+	}
+	return SaveImage(result, outputPath, color.NRGBA{255, 255, 255, 255})
+}
+func render(base, logo image.Image, opts Options) (image.Image, error) {
+	if logo != nil {
+		return addImageWatermark(base, logo, &ImageOptions{
 			ImagePath:   opts.ImagePath,
 			Opacity:     opts.Opacity,
 			Position:    opts.Position,
 			ScaleRatio:  opts.Scale,
 			MarginRatio: opts.Margin,
 		})
-		return err
 	}
 
 	switch opts.Mode {
 	case ModePosition:
-		_, err := addPositionWatermark(inputPath, outputPath, opts.Text, &PositionOptions{
+		return addPositionWatermark(base, opts.Text, &PositionOptions{
 			Opacity:     opts.Opacity,
 			Position:    opts.Position,
 			FontPath:    opts.FontPath,
@@ -193,9 +214,8 @@ func AddFile(inputPath, outputPath string, opts Options) error {
 			Color:       &opts.Color,
 			MarginRatio: opts.Margin,
 		})
-		return err
 	case ModeRepeat:
-		_, err := addRepeatWatermark(inputPath, outputPath, opts.Text, &RepeatOptions{
+		return addRepeatWatermark(base, opts.Text, &RepeatOptions{
 			Color:    &opts.Color,
 			Space:    opts.Space,
 			Angle:    opts.Angle,
@@ -203,9 +223,8 @@ func AddFile(inputPath, outputPath string, opts Options) error {
 			FontPath: opts.FontPath,
 			FontSize: opts.FontSize,
 		})
-		return err
 	default:
-		return fmt.Errorf("unsupported watermark mode: %s", opts.Mode)
+		return nil, fmt.Errorf("unsupported watermark mode: %s", opts.Mode)
 	}
 }
 
@@ -299,7 +318,7 @@ func SaveImage(img image.Image, path string, jpgBackground color.NRGBA) error {
 }
 
 // addRepeatWatermark renders a repeated text watermark and saves the output.
-func addRepeatWatermark(inputPath, outputPath, text string, opts *RepeatOptions) (image.Image, error) {
+func addRepeatWatermark(im image.Image, text string, opts *RepeatOptions) (image.Image, error) {
 	var colorVal *string
 	var space *int
 	var angleVal = DefaultRepeatAngle
@@ -322,14 +341,6 @@ func addRepeatWatermark(inputPath, outputPath, text string, opts *RepeatOptions)
 			fontHeightCropVal = *opts.FontHeightCrop
 		}
 		fontPath = opts.FontPath
-	}
-
-	// 先打开图片以获取尺寸：统一走 imageio.OpenStatic（仅 JPEG/PNG/
-	// WebP，JPEG EXIF Orientation 烘焙进像素），尺寸与 Probe 的
-	// 逻辑尺寸一致
-	im, err := imageio.OpenStatic(inputPath)
-	if err != nil {
-		return nil, err
 	}
 
 	// 如果未指定字体大小，则自动计算（与资源规划共用同一公式）
@@ -370,19 +381,16 @@ func addRepeatWatermark(inputPath, outputPath, text string, opts *RepeatOptions)
 	if err != nil {
 		return nil, err
 	}
-	if err := SaveImage(marked, outputPath, color.NRGBA{255, 255, 255, 255}); err != nil {
-		return nil, err
-	}
 	return marked, nil
 }
 
 // addPositionWatermark renders a single positioned watermark and saves the output.
-func addPositionWatermark(inputPath, outputPath, text string, opts *PositionOptions) (image.Image, error) {
+func addPositionWatermark(img image.Image, text string, opts *PositionOptions) (image.Image, error) {
 	var opacityVal = DefaultOpacity
 	var marginRatio = DefaultMarginRatio
 	var fontPath string
 	var pos Position = DefaultPositionMode
-	var jpgBg color.NRGBA
+
 	var fontSize *int
 	var colorStr *string
 
@@ -399,15 +407,9 @@ func addPositionWatermark(inputPath, outputPath, text string, opts *PositionOpti
 		if opts.Position != "" {
 			pos = opts.Position
 		}
-		if opts.JPGBackground != nil {
-			jpgBg = *opts.JPGBackground
-		}
+
 		fontSize = opts.FontSize
 		colorStr = opts.Color
-	}
-	img, err := imageio.OpenStatic(inputPath)
-	if err != nil {
-		return nil, err
 	}
 	rgba := imaging.Clone(img)
 
@@ -473,17 +475,10 @@ func addPositionWatermark(inputPath, outputPath, text string, opts *PositionOpti
 
 	drawTextOutlined(rgba, face, chosen.X, chosen.Y, text, fillColor, outlineColor, 2)
 
-	if jpgBg == (color.NRGBA{}) {
-		jpgBg = color.NRGBA{255, 255, 255, 255}
-	}
-	if err := SaveImage(rgba, outputPath, jpgBg); err != nil {
-		return nil, err
-	}
-
 	return rgba, nil
 }
 
-func addImageWatermark(inputPath, outputPath string, opts *ImageOptions) (image.Image, error) {
+func addImageWatermark(base, logo image.Image, opts *ImageOptions) (image.Image, error) {
 	if opts == nil {
 		return nil, errors.New("image watermark options are required")
 	}
@@ -495,7 +490,6 @@ func addImageWatermark(inputPath, outputPath string, opts *ImageOptions) (image.
 	scaleRatio := DefaultImageScale
 	marginRatio := DefaultMarginRatio
 	pos := DefaultPositionMode
-	jpgBg := color.NRGBA{255, 255, 255, 255}
 
 	if opts.Opacity != nil {
 		opacityVal = *opts.Opacity
@@ -509,20 +503,9 @@ func addImageWatermark(inputPath, outputPath string, opts *ImageOptions) (image.
 	if opts.Position != "" {
 		pos = opts.Position
 	}
-	if opts.JPGBackground != nil {
-		jpgBg = *opts.JPGBackground
-	}
+
 	if scaleRatio <= 0 {
 		return nil, errors.New("scale ratio must be greater than 0")
-	}
-
-	base, err := imageio.OpenStatic(inputPath)
-	if err != nil {
-		return nil, err
-	}
-	logo, err := imageio.OpenStatic(opts.ImagePath)
-	if err != nil {
-		return nil, err
 	}
 
 	baseImg := imaging.Clone(base)
@@ -544,10 +527,6 @@ func addImageWatermark(inputPath, outputPath string, opts *ImageOptions) (image.
 
 	point := calculatePosition(baseW, baseH, targetW, targetH, pos, marginRatio)
 	pasteWithAlpha(baseImg, overlay, point.X, point.Y)
-
-	if err := SaveImage(baseImg, outputPath, jpgBg); err != nil {
-		return nil, err
-	}
 
 	return baseImg, nil
 }

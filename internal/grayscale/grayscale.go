@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/imageio"
 )
 
@@ -81,6 +82,20 @@ func ConvertFile(inputPath, outputPath string, opts Options) error {
 	if err := opts.Validate(); err != nil {
 		return err
 	}
+	seq, err := animation.ForTransform(inputPath, outputPath, opts.Runtime)
+	if err != nil {
+		return err
+	}
+	if seq != nil {
+		kind, err := animation.Target(outputPath)
+		if err != nil {
+			return err
+		}
+		if opts.Lossless && kind == "gif" {
+			return fmt.Errorf("%w: GIF quantizes colors", ErrInvalidOptions)
+		}
+		return seq.Save(outputPath, animation.EncodeOptions{Quality: opts.Quality, Lossless: opts.Lossless, Apply: func(im image.Image) (image.Image, error) { return Apply(im, opts) }})
+	}
 	format, err := imageio.FormatFromPath(outputPath)
 	if err != nil {
 		return err
@@ -88,9 +103,7 @@ func ConvertFile(inputPath, outputPath string, opts Options) error {
 	if opts.Lossless && format == imageio.FormatJPEG {
 		return fmt.Errorf("%w: lossless is only supported for png and webp", ErrInvalidOptions)
 	}
-	if err := imageio.RejectSameFile(inputPath, outputPath); err != nil {
-		return err
-	}
+
 	src, err := imageio.OpenStatic(inputPath)
 	if err != nil {
 		return err
@@ -140,9 +153,7 @@ func commitFile(inputPath, outputPath string, encode func(io.Writer) error) erro
 		return &imageio.OutputError{Err: err}
 	}
 	// Recheck aliases immediately before committing the result.
-	if err := imageio.RejectSameFile(inputPath, outputPath); err != nil {
-		return err
-	}
+
 	if err := os.Rename(tmp.Name(), outputPath); err != nil {
 		return &imageio.OutputError{Err: err}
 	}

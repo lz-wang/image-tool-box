@@ -575,7 +575,7 @@ func TestFlagValidators(t *testing.T) {
 		{"rotate angle Inf", []string{"rotate", "nope.jpg", "--angle", "Inf"}, "有限数值"},
 		{"crop width 超上限", []string{"crop", "nope.jpg", "--anchor", "left", "--width", "140%"}, "(0,100]"},
 		{"crop height 缺百分号", []string{"crop", "nope.jpg", "--anchor", "top", "--height", "40"}, "百分比格式"},
-		{"convert 非法格式", []string{"convert", "nope.png", "output.gif"}, "unsupported image format"},
+		{"convert 非法格式", []string{"convert", "nope.png", "output.bmp"}, "unsupported image format"},
 		{"convert quality 超范围", []string{"convert", "nope.png", "output.png", "-q", "0"}, "--quality 必须在"},
 		{"compress quality 超范围", []string{"compress", "nope.png", "-q", "101"}, "--quality 必须在"},
 		{"watermark 非法 mode", []string{"watermark", "nope.jpg", "-t", "x", "--mode", "tile"}, "--mode 仅支持"},

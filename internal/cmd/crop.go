@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/urfave/cli/v3"
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/crop"
 	"imagetoolbox/internal/imageio"
 )
@@ -70,7 +71,7 @@ func runCrop(ctx context.Context, cmd *cli.Command) error {
 		outputPath = imageio.SuffixedPath(inputFile, "_cropped")
 	}
 
-	rect, err := crop.CropFile(inputFile, outputPath, crop.Options{
+	rect, err := crop.CropFile(inputFile, outputPath, crop.Options{Runtime: animation.Runtime{Context: ctx},
 		Anchor: crop.Anchor(cmd.String("anchor")),
 		Width:  cmd.String("width"),
 		Height: cmd.String("height"),

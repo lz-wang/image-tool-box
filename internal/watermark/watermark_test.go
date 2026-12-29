@@ -29,16 +29,20 @@ func TestAddImageWatermarkRendering(t *testing.T) {
 	fill(wm, color.NRGBA{255, 0, 0, 255})
 	writePNG(t, logo, wm)
 
-	got, err := addImageWatermark(input, output, &ImageOptions{
-		ImagePath:  logo,
-		Position:   BottomRight,
-		ScaleRatio: float64Ptr(0.2),
-		Opacity:    float64Ptr(1),
+	err := AddFile(input, output, Options{
+		ImagePath: logo,
+		Position:  BottomRight,
+		Scale:     float64Ptr(0.2),
+		Opacity:   float64Ptr(1),
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
+	got, err := imageio.OpenStatic(output)
+	if err != nil {
+		t.Fatal(err)
+	}
 	r, g, b, _ := got.At(95, 95).RGBA()
 	if r == 0 || g != 0 || b != 0 {
 		t.Fatal("expected bottom-right watermark pixel to be red")

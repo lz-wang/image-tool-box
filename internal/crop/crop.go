@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/disintegration/imaging"
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/imageio"
 )
 
@@ -27,18 +28,25 @@ const (
 )
 
 type Options struct {
-	Anchor Anchor
-	Width  string
-	Height string
+	Runtime animation.Runtime
+	Anchor  Anchor
+	Width   string
+	Height  string
 }
 
 func CropFile(inputPath, outputPath string, opts Options) (image.Rectangle, error) {
-	if err := imageio.RejectSameFile(inputPath, outputPath); err != nil {
+	seq, err := animation.ForTransform(inputPath, outputPath, opts.Runtime)
+	if err != nil {
 		return image.Rectangle{}, err
 	}
-
-	// 输入统一走 imageio.OpenStatic：仅 JPEG/PNG/WebP，JPEG EXIF
-	// Orientation 烘焙进像素，裁剪框基于应用旋转后的逻辑尺寸
+	if seq != nil {
+		rect, err := ComputeRect(seq.Width, seq.Height, opts)
+		if err != nil {
+			return image.Rectangle{}, err
+		}
+		err = seq.Save(outputPath, animation.EncodeOptions{Width: rect.Dx(), Height: rect.Dy(), Lossless: true, Apply: func(im image.Image) (image.Image, error) { return imaging.Crop(im, rect), nil }})
+		return rect, err
+	}
 	img, err := imageio.OpenStatic(inputPath)
 	if err != nil {
 		return image.Rectangle{}, fmt.Errorf("打开输入图片失败: %w", err)
