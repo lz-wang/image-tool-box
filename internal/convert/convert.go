@@ -1,14 +1,18 @@
 package convert
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
 	"strings"
 
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/imageio"
 )
 
 type Options struct {
+	Runtime    animation.Runtime
+	Frame      *int
 	Quality    int
 	Lossless   bool
 	Background string
@@ -69,18 +73,34 @@ func resolveOptions(outputPath string, opts Options) (resolvedOptions, error) {
 }
 
 func ConvertFile(inputPath, outputPath string, opts Options) error {
-	resolved, err := resolveOptions(outputPath, opts)
+	resolved, staticErr := resolveOptions(outputPath, opts)
+	kind, animErr := animation.Target(outputPath)
+	if staticErr != nil && (animErr != nil || opts.Frame != nil || !errors.Is(staticErr, imageio.ErrUnsupportedFormat)) {
+		return staticErr
+	}
+	seq, err := animation.ForTransform(inputPath, outputPath, opts.Runtime)
 	if err != nil {
 		return err
 	}
-	if err := imageio.RejectSameFile(inputPath, outputPath); err != nil {
-		return err
+	if seq != nil {
+		if opts.Frame != nil {
+			return seq.Extract(outputPath, opts.Frame, nil, imageio.SaveOptions{Quality: resolved.quality, Lossless: resolved.lossless, Background: resolved.background})
+		}
+		if animErr != nil {
+			return animErr
+		}
+		opts.Normalize()
+		if opts.Lossless && kind == "gif" {
+			return fmt.Errorf("%w: GIF quantizes colors", animation.ErrInvalid)
+		}
+		return seq.Save(outputPath, animation.EncodeOptions{Quality: opts.Quality, Lossless: opts.Lossless})
 	}
-
-	// 输入统一走 imageio.OpenStatic：严格限定 JPEG/PNG/WebP，并把
-	// JPEG EXIF Orientation 烘焙进像素。所有 transform（convert/
-	// resize/crop/watermark）共用同一入口，CLI、HTTP 与 Domain 的
-	// 格式契约和 orientation 行为一致。
+	if opts.Frame != nil {
+		return fmt.Errorf("%w: frame requires an animation", animation.ErrInvalid)
+	}
+	if staticErr != nil {
+		return staticErr
+	}
 	img, err := imageio.OpenStatic(inputPath)
 	if err != nil {
 		return err

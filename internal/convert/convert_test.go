@@ -306,7 +306,7 @@ func TestConvertDerivesFormatFromOutputPath(t *testing.T) {
 }
 
 func TestConvertRejectsUnsupportedOutputBeforeInput(t *testing.T) {
-	for _, output := range []string{"output.gif", "output"} {
+	for _, output := range []string{"output.bmp", "output"} {
 		t.Run(output, func(t *testing.T) {
 			err := ConvertFile("not-exist.png", output, Options{})
 			if !errors.Is(err, imageio.ErrUnsupportedFormat) {
