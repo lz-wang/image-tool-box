@@ -4,12 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-- 新增 `animation` 子命令组和 `convert --frame`。GIF、动态 WebP 和 APNG 支持转换、缩放、裁剪、旋转、灰度、水印、压缩与比较。静图和动画混合比较会失败。
-- `itb.compress.v1` 动画新增 `animation-gif`、`animation-webp`、`animation-apng` 和 `animation-original` 处理器值。最后一项表示重编码未减小体积，保留原始字节。静态 PNG、JPEG 处理器名称和 JSON 字段不变。
+## [v0.12.0] - 2026-12-30
 
-- `itb.inspect.v3` 完整解码成功后新增可选的动画时长、播放次数、画布、平均帧率和变帧率信息。`--frames` 另含每帧时长和矩形、混合、处置方式。旧字段及静图输出保持兼容。
+多帧 GIF、动态 WebP 和 APNG 现在可以保留动画进行转换、缩放、裁剪、旋转、灰度处理和加水印。动图转 `.png` 会生成 APNG。要提取静图，请用 `itb convert --frame 0` 指定首帧，或用 `itb animation extract` 按时间选帧。详见[动图处理指南](https://github.com/lz-wang/image-tool-box/blob/v0.12.0/docs/guides/animation.md)。
 
-- 阻止静图路径截取动态 WebP 或 APNG 的首帧。`inspect` 按内容识别 APNG。CLI 压缩不支持的格式时返回 `E_INVALID_ARGUMENT`。
+### Added
+
+- 新增 `animation` 命令组，支持抽帧、拆帧、合成、变速、设置播放次数、裁剪时间段和倒放。
+- `inspect` 按内容识别 APNG。完整解码成功后，`itb.inspect.v3` 新增可选的动画时长、播放次数、画布、平均帧率和变帧率信息。`--frames` 另含每帧时长、矩形、混合和处置方式。
+- `compare` 可逐帧比较画布尺寸、播放次数、帧数和每帧时长相同的两张动图。静图和动图不能混合比较。
+
+### Changed
+
+- `compress` 保留动图格式。`itb.compress.v1` 的 `processor` 新增 `animation-gif`、`animation-webp` 和 `animation-apng`。重编码未减小体积或输入为 16 位 APNG 时，保留原始字节并返回 `animation-original`。静态 PNG、JPEG 的处理器名称和 JSON 字段不变。
+
+### Fixed
+
+- 防止静图解码路径只读取动态 WebP 或 APNG 的首帧。CLI 压缩不支持的格式时返回 `E_INVALID_ARGUMENT`。
 
 ## [v0.11.2] - 2026-12-30
 
