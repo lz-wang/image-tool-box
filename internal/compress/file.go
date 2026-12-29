@@ -74,7 +74,7 @@ type FileStat struct {
 }
 
 // CompressReport 是 compress --format json 的机器可读契约
-//（itb.compress.v1）。
+// （itb.compress.v1）。
 type CompressReport struct {
 	SchemaVersion string   `json:"schema_version"`
 	Input         FileStat `json:"input"`
@@ -166,6 +166,11 @@ func CompressFile(ctx context.Context, inputPath, outputPath string, opts FileOp
 		return Result{}, err
 	}
 
+	if kind, err := imageio.AnimationFormat(snapshot.Path()); err != nil {
+		return Result{}, err
+	} else if kind != "" {
+		return Result{}, fmt.Errorf("%w: %s", ErrUnsupportedFormat, kind)
+	}
 	// 安全提交：输出先落目标目录临时文件，全部成功并校验后 rename
 	outStat, err := commitOutput(outputPath, format, func(tmp *os.File) error {
 		switch format {

@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"imagetoolbox/internal/imageio"
 )
 
 // File 检查图片文件，输出分三个阶段：
@@ -83,6 +85,26 @@ func File(path string, opts Options) (*Result, error) {
 			}
 		} else {
 			result.Image = imgInfo
+			if imgInfo.Format == "png" {
+				kind, err := imageio.AnimationFormat(path)
+				if err != nil {
+					// A truncated PNG can have a valid IHDR. Full decode reports the damage.
+					imgInfo.AnimationKnown = false
+				}
+				if kind == "apng" {
+					spec, _ := LookupFormat(kind)
+					imgInfo.Format = kind
+					imgInfo.Animated = true
+					result.Content.Format = kind
+					result.Content.CanonicalExtension = spec.CanonicalExtension
+					result.Content.MIMEType = spec.MIMEType
+					result.Content.ExtensionMatches = spec.ExtensionMatches(result.File.Ext)
+					result.Content.FullDecodeSupported = spec.FullDecodeSupported
+					if opts.Strict && opts.FullDecode {
+						return nil, fmt.Errorf("APNG full decode unavailable")
+					}
+				}
+			}
 			// WebP 动画信息来自 VP8X 头嗅探，无需完整解码即可断言
 			if imgInfo.Format == "webp" {
 				animated, known := webpAnimation(header)
