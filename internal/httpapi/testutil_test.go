@@ -84,7 +84,7 @@ func testAnimatedGIF(t *testing.T, frames int) []byte {
 		for y := range 8 {
 			for x := range 8 {
 				if (x+y+i)%2 == 0 {
-					img.Set(x, y, color.Gray{0})
+					img.Set(x, y, color.Gray{255})
 				}
 			}
 		}

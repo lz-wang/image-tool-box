@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/imageio"
 )
 
@@ -20,6 +21,7 @@ const (
 
 // Options controls luma conversion and output encoding. Zero values use defaults.
 type Options struct {
+	Runtime    animation.Runtime
 	Levels     int
 	Dither     Dither
 	Background string

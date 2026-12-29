@@ -16,6 +16,7 @@ import (
 	"math"
 
 	"github.com/disintegration/imaging"
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/imageio"
 )
 
@@ -23,7 +24,8 @@ import (
 // 允许小数；必须在 (-360, 360) 开区间内且不能为 0——0/±360 不会改变像素，
 // 只会引入一次没有意义的有损重编码。
 type Options struct {
-	Angle float64
+	Runtime animation.Runtime
+	Angle   float64
 }
 
 // Plan 描述一次旋转的执行参数：归一化到 [0, 360) 的角度、输出画布尺寸，
@@ -113,10 +115,17 @@ func Apply(img image.Image, opts Options) (image.Image, error) {
 // 输入统一走 OpenStatic：严格限定 JPEG/PNG/WebP，JPEG EXIF Orientation
 // 先烘焙进像素，用户旋转作用在归一化后的逻辑像素上。
 func RotateFile(inputPath, outputPath string, opts Options) error {
-	if err := imageio.RejectSameFile(inputPath, outputPath); err != nil {
+	seq, err := animation.ForTransform(inputPath, outputPath, opts.Runtime)
+	if err != nil {
 		return err
 	}
-
+	if seq != nil {
+		plan, err := Resolve(image.Rect(0, 0, seq.Width, seq.Height), opts)
+		if err != nil {
+			return err
+		}
+		return seq.Save(outputPath, animation.EncodeOptions{Width: plan.Width, Height: plan.Height, Lossless: true, Apply: func(im image.Image) (image.Image, error) { return Apply(im, opts) }})
+	}
 	img, err := imageio.OpenStatic(inputPath)
 	if err != nil {
 		return fmt.Errorf("打开输入图片失败: %w", err)

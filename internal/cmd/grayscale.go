@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/urfave/cli/v3"
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/grayscale"
 	"imagetoolbox/internal/imageio"
 )
@@ -48,13 +49,13 @@ EXAMPLES:
 			&cli.BoolFlag{Name: "lossless", Usage: "Use lossless WebP encoding; PNG is always lossless"},
 			&cli.StringFlag{Name: "format", Value: "text", Usage: "Error output format: text/json (success remains text)", Validator: enumValidator("format", "text", "json")},
 		},
-		Action: func(_ context.Context, cmd *cli.Command) error {
+		Action: func(ctx context.Context, cmd *cli.Command) error {
 			src, dst, err := sourceDestinationArgs(cmd, false)
 			if err == nil {
 				if dst == "" {
 					dst = filepath.Join(filepath.Dir(src), imageio.SuffixedName(src, "_grayscale", ".png"))
 				}
-				err = grayscale.ConvertFile(src, dst, grayscale.Options{Levels: cmd.Int("levels"), Dither: grayscale.Dither(cmd.String("dither")), Background: cmd.String("background"), Quality: cmd.Int("quality"), Lossless: cmd.Bool("lossless")})
+				err = grayscale.ConvertFile(src, dst, grayscale.Options{Runtime: animation.Runtime{Context: ctx}, Levels: cmd.Int("levels"), Dither: grayscale.Dither(cmd.String("dither")), Background: cmd.String("background"), Quality: cmd.Int("quality"), Lossless: cmd.Bool("lossless")})
 			}
 			if err != nil {
 				return operationError("grayscale", err)

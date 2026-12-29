@@ -6,11 +6,12 @@ import (
 	"image"
 	"path/filepath"
 
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/grayscale"
 	"imagetoolbox/internal/imageio"
 )
 
-func grayscaleImage(_ context.Context, f form, dir string, cfg Config) (string, string, int64, error) {
+func grayscaleImage(ctx context.Context, f form, dir string, cfg Config) (string, string, int64, error) {
 	input, err := f.input("levels", "dither", "background", "to", "quality", "lossless")
 	if err != nil {
 		return "", "", 0, err
@@ -37,12 +38,12 @@ func grayscaleImage(_ context.Context, f form, dir string, cfg Config) (string, 
 	if err != nil {
 		return "", "", 0, err
 	}
-	opts := grayscale.Options{Levels: levels, Dither: grayscale.Dither(f.values["dither"]), Background: f.values["background"], Quality: quality, Lossless: lossless}
+	opts := grayscale.Options{Runtime: animation.Runtime{Context: ctx, MaxWorkingBytes: cfg.MaxWorkingBytes}, Levels: levels, Dither: grayscale.Dither(f.values["dither"]), Background: f.values["background"], Quality: quality, Lossless: lossless}
 	to := f.values["to"]
 	if to == "" {
 		to = "png"
 	}
-	format, err := imageio.NormalizeFormat(to)
+	format, err := transformFormat(to)
 	if err != nil {
 		return "", "", 0, fmt.Errorf("%w: invalid to parameter: %w", errInvalidArgument, err)
 	}

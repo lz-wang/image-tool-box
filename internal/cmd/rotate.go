@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/urfave/cli/v3"
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/imageio"
 	"imagetoolbox/internal/rotate"
 )
@@ -60,7 +61,7 @@ func runRotate(ctx context.Context, cmd *cli.Command) error {
 		outputPath = imageio.SuffixedPath(inputFile, "_rotated")
 	}
 
-	if err := rotate.RotateFile(inputFile, outputPath, rotate.Options{
+	if err := rotate.RotateFile(inputFile, outputPath, rotate.Options{Runtime: animation.Runtime{Context: ctx},
 		Angle: cmd.Float("angle"),
 	}); err != nil {
 		return fmt.Errorf("旋转失败: %w", err)

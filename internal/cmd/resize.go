@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/urfave/cli/v3"
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/imageio"
 	"imagetoolbox/internal/resize"
 )
@@ -64,8 +65,8 @@ EXAMPLES:
 					"top-left", "top-right", "bottom-left", "bottom-right", "center"),
 			},
 			&cli.StringFlag{
-				Name:      "filter",
-				Value:     string(resize.FilterLanczos),
+				Name:  "filter",
+				Value: string(resize.FilterLanczos),
 				// 支持列表单一来源于 resize.FilterNames，
 				// 与领域层 parseFilter 共享同一份枚举。
 				Usage:     "Resampling filter: " + strings.Join(resize.FilterNames(), "/"),
@@ -87,7 +88,7 @@ func runResize(ctx context.Context, cmd *cli.Command) error {
 		outputPath = imageio.SuffixedPath(inputFile, "_resized")
 	}
 
-	err = resize.ResizeFile(inputFile, outputPath, resize.Options{
+	err = resize.ResizeFile(inputFile, outputPath, resize.Options{Runtime: animation.Runtime{Context: ctx},
 		Width:   cmd.Int("width"),
 		Height:  cmd.Int("height"),
 		Percent: cmd.String("percent"),
