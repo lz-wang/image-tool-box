@@ -34,6 +34,8 @@ CONSTRAINTS:
   Supported formats are JPEG / PNG / WebP. JPEG EXIF
   Orientation is normalized, so metrics compare the actual
   visual pixels.
+  Compare animations with identical timing, dimensions and plays.
+  PSNR pools squared errors. SSIM and MS-SSIM average frame scores.
   Both images must have exactly the same logical dimensions;
   there is no implicit resize, crop, or padding.
   SSIM requires both images to be at least 11x11.
@@ -111,6 +113,9 @@ func runCompare(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("比较失败: %w", err)
 	}
 
+	if result.Frames > 0 {
+		fmt.Printf("Frames: %d\n", result.Frames)
+	}
 	// 输出顺序固定为 PSNR、SSIM、MS-SSIM，与 flag 出现顺序无关。
 	if result.Metrics&compare.MetricPSNR != 0 {
 		fmt.Printf("PSNR: %.6f dB\n", result.PSNR)

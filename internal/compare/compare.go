@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"image"
 
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/imageio"
 )
 
@@ -59,6 +60,9 @@ func (o Options) Validate() error {
 
 // Result 是比较结果，Metrics 标记哪些指标字段有效。
 type Result struct {
+	Frames  int
+	sumSq   float64
+	samples int
 	Width   int
 	Height  int
 	Metrics Metrics
@@ -130,7 +134,8 @@ func CompareImages(ctx context.Context, src, dst image.Image, opts Options) (Res
 
 	result := Result{Width: width, Height: height, Metrics: opts.Metrics}
 	if opts.Metrics&MetricPSNR != 0 {
-		result.PSNR = psnrFromSumSq(psnrSumSq, width*height*channels)
+		result.sumSq, result.samples = psnrSumSq, width*height*channels
+		result.PSNR = psnrFromSumSq(result.sumSq, result.samples)
 	}
 	if opts.Metrics&MetricSSIM != 0 {
 		result.SSIM = ssimSum / float64(channels)
@@ -141,13 +146,20 @@ func CompareImages(ctx context.Context, src, dst image.Image, opts Options) (Res
 	return result, nil
 }
 
-// CompareFiles 读取两张图片文件并比较。
-//
-// 输入统一走 imageio.OpenStatic：严格限定 JPEG/PNG/WebP（拒绝
-// GIF/BMP/TIFF），并把 JPEG EXIF Orientation 烘焙进像素——比较的是
-// 应用 Orientation 后的实际视觉像素，而不是文件字节、格式或 metadata。
-// src 与 dst 都是输入，这里绝不调用 imageio.RejectSameFile。
+// CompareFiles never changes dimensions, playback timing or either input.
 func CompareFiles(ctx context.Context, srcPath, dstPath string, opts Options) (Result, error) {
+	rt := animation.Runtime{Context: ctx}
+	a, err := animation.Open(srcPath, rt)
+	if err != nil {
+		return Result{}, err
+	}
+	b, err := animation.Open(dstPath, rt)
+	if err != nil {
+		return Result{}, err
+	}
+	if a != nil || b != nil {
+		return compareSequences(ctx, a, b, opts)
+	}
 	src, err := imageio.OpenStatic(srcPath)
 	if err != nil {
 		return Result{}, err
@@ -157,4 +169,47 @@ func CompareFiles(ctx context.Context, srcPath, dstPath string, opts Options) (R
 		return Result{}, err
 	}
 	return CompareImages(ctx, src, dst, opts)
+}
+
+// Pool squared errors before converting to decibels. Averaging PSNR values
+// would let one identical frame obscure every difference in later frames.
+func compareSequences(ctx context.Context, a, b *animation.Sequence, opts Options) (Result, error) {
+	if a == nil || b == nil {
+		return Result{}, fmt.Errorf("compare requires two animations or two still images")
+	}
+	if a.Width != b.Width || a.Height != b.Height || a.Loop != b.Loop || len(a.Frames) != len(b.Frames) {
+		return Result{}, fmt.Errorf("animation canvas, play count or frame count differs")
+	}
+	for i, f := range a.Frames {
+		if f.Delay != b.Frames[i].Delay {
+			return Result{}, fmt.Errorf("frame %d duration differs", i)
+		}
+	}
+	p, q := a.Player(), b.Player()
+	opts.Normalize()
+	r := Result{Width: a.Width, Height: a.Height, Metrics: opts.Metrics, Frames: len(a.Frames)}
+	for range a.Frames {
+		x, err := p.Next()
+		if err != nil {
+			return Result{}, err
+		}
+		y, err := q.Next()
+		if err != nil {
+			return Result{}, err
+		}
+		frame, err := CompareImages(ctx, x, y, opts)
+		if err != nil {
+			return Result{}, err
+		}
+		r.sumSq += frame.sumSq
+		r.samples += frame.samples
+		r.SSIM += frame.SSIM
+		r.MSSSIM += frame.MSSSIM
+	}
+	if r.samples > 0 {
+		r.PSNR = psnrFromSumSq(r.sumSq, r.samples)
+	}
+	r.SSIM /= float64(r.Frames)
+	r.MSSSIM /= float64(r.Frames)
+	return r, nil
 }

@@ -15,15 +15,16 @@ import (
 func newCompressCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "compress",
-		Usage:     "Compress a PNG or JPEG image",
+		Usage:     "Compress PNG, JPEG, animated GIF, WebP or APNG",
 		Category:  categoryImageTransforms,
 		ArgsUsage: "<src> [dst]",
-		Description: `Compress a PNG or JPEG image. The input format is
+		Description: `Compress PNG, JPEG, animated GIF, WebP or APNG. The input format is
 detected from the file header; no format flag is needed.
 
 Pipelines:
   PNG:  pngquant -> oxipng
   JPEG: djpeg -> cjpeg (libjpeg-turbo)
+  Animation: GIF palette reduction, lossy WebP or lossless APNG
 
 DEFAULTS:
   If [dst] is omitted, writes <name>_compressed.<ext>.
@@ -33,7 +34,9 @@ DEFAULTS:
   the destination.
 
 CONSTRAINTS:
-  Supported input formats are PNG and JPEG only.
+  Static inputs must be PNG or JPEG.
+  Animated inputs keep the frame count, timing and plays.
+  If recompression saves no space, keep the original bytes.
   --in-place cannot be combined with a [dst] operand.
 
 EXAMPLES:

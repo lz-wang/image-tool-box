@@ -3,10 +3,12 @@ package compress
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
 
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/filehash"
 	"imagetoolbox/internal/imageio"
 	"imagetoolbox/internal/stablefile"
@@ -25,7 +27,8 @@ const CompressSchemaVersion = "itb.compress.v1"
 
 // FileOptions 文件级压缩选项
 type FileOptions struct {
-	Quality int // 压缩质量 1-100
+	MaxWorkingBytes int64
+	Quality         int // 压缩质量 1-100
 }
 
 // Normalize applies the domain defaults shared by every adapter.
@@ -166,13 +169,45 @@ func CompressFile(ctx context.Context, inputPath, outputPath string, opts FileOp
 		return Result{}, err
 	}
 
-	if kind, err := imageio.AnimationFormat(snapshot.Path()); err != nil {
+	seq, err := animation.Open(snapshot.Path(), animation.Runtime{Context: ctx, MaxWorkingBytes: opts.MaxWorkingBytes})
+	if err != nil {
 		return Result{}, err
-	} else if kind != "" {
-		return Result{}, fmt.Errorf("%w: %s", ErrUnsupportedFormat, kind)
 	}
+	if seq != nil && seq.Format == "gif" && len(seq.Frames) == 1 {
+		return Result{}, fmt.Errorf("%w: single-frame gif", ErrUnsupportedFormat)
+	}
+	reused := false
 	// 安全提交：输出先落目标目录临时文件，全部成功并校验后 rename
 	outStat, err := commitOutput(outputPath, format, func(tmp *os.File) error {
+		if seq != nil {
+			if err := seq.Encode(tmp, seq.Format, animation.EncodeOptions{Quality: opts.Quality}); err != nil {
+				return err
+			}
+			size, err := tmp.Seek(0, io.SeekCurrent)
+			if err != nil {
+				return err
+			}
+			if size >= snapshot.Size() {
+				// The encoder decoded all source frames. Keep the validated original if
+				// recompression cannot save space or would reduce quality for no benefit.
+				reused = true
+				if err = tmp.Truncate(0); err != nil {
+					return err
+				}
+				if _, err = tmp.Seek(0, io.SeekStart); err != nil {
+					return err
+				}
+				original, err := snapshot.Open()
+				if err != nil {
+					return err
+				}
+				defer original.Close()
+				if _, err = io.Copy(tmp, original); err != nil {
+					return err
+				}
+			}
+			return ctx.Err()
+		}
 		switch format {
 		case "png":
 			return compressPNGTo(ctx, snapshot.Path(), tmp, opts.Quality)
@@ -195,6 +230,13 @@ func CompressFile(ctx context.Context, inputPath, outputPath string, opts FileOp
 	processor := ProcessorPNG
 	if format == "jpeg" {
 		processor = ProcessorJPEG
+	}
+	if seq != nil {
+		format = seq.Format
+		processor = "animation-" + format
+		if reused {
+			processor = "animation-original"
+		}
 	}
 
 	return Result{

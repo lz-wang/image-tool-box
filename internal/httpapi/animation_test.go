@@ -31,6 +31,7 @@ func TestAnimationEndpoints(t *testing.T) {
 		kind   string
 		w, h   int
 	}{
+		{"compress", nil, "gif", 8, 8},
 		{"resize", map[string]string{"width": "4"}, "gif", 4, 4},
 		{"rotate", map[string]string{"angle": "90"}, "gif", 8, 8},
 		{"crop", map[string]string{"anchor": "left", "width": "50%"}, "gif", 4, 8},
