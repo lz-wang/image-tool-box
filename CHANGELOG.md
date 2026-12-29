@@ -4,9 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [v0.11.2] - 2026-12-30
+
 ### Fixed
 
-- 修复 `inspect --full-decode` 和 HTTP `full-decode=true` 只解码动态 WebP 首帧的问题。现在逐帧检查，任一帧解码失败时沿用严格模式报错、非严格模式返回警告和 `full_decode_ok=false` 的行为。`itb.inspect.v3` 沿用现有可选字段 `image.frame_count`，仅在动态 WebP 完整解码成功后补充帧数。静态 WebP 仍省略该字段。
+- 修复 `inspect --full-decode` 和 HTTP `full-decode=true` 只解码动态 WebP 首帧的问题。现在逐帧校验图像和透明通道。任一帧解码失败时，严格模式报错，非严格模式返回警告和 `full_decode_ok=false`。
+- `itb.inspect.v3` 沿用可选字段 `image.frame_count`。动态 WebP 的所有帧解码成功后才返回帧数。静态 WebP 仍省略该字段。
+
+### Changed
+
+- 本版本的项目代码采用 MITNC-1.0 许可证。发布包包含 `LICENSE` 和 `LICENSE-THIRD-PARTY.md`。
+- 更新构建依赖至 Go 1.27.0 和 urfave/cli v3.16.3。中英文命令指南移至 `docs/guides/`。
 
 ## [v0.11.1] - 2026-11-03
 
