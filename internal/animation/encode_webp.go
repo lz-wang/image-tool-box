@@ -17,11 +17,13 @@ func webpChunk(b *bytes.Buffer, tag string, data []byte) {
 		b.WriteByte(0)
 	}
 }
+
 func put24(dst []byte, v int) { dst[0] = byte(v); dst[1] = byte(v >> 8); dst[2] = byte(v >> 16) }
+
 func (e *streamEncoder) webpHeader(b *bytes.Buffer) {
 	b.WriteString("RIFF\x00\x00\x00\x00WEBP")
 	var x [10]byte
-	x[0] = 0x12
+	x[0] = 0x02 // set the alpha flag after inspecting the encoded frames
 	put24(x[4:], e.w-1)
 	put24(x[7:], e.h-1)
 	webpChunk(b, "VP8X", x[:])
@@ -54,8 +56,21 @@ func (e *streamEncoder) webpFrame(im image.Image, delay time.Duration) error {
 		if end > len(chunks) {
 			return ErrInvalid
 		}
-		switch string(chunks[:4]) {
-		case "ALPH", "VP8 ", "VP8L":
+		tag := string(chunks[:4])
+		if tag == "ALPH" || tag == "VP8L" && size >= 5 && chunks[12]&0x10 != 0 {
+			e.webpAlpha = true
+		}
+		switch tag {
+		case "ALPH":
+			// Store the source alpha plane directly. Some compressed ALPH streams
+			// from the still encoder do not round-trip through the VP8L decoder.
+			a := make([]byte, 1+b.Dx()*b.Dy())
+			for i := range a[1:] {
+				_, _, _, v := im.At(b.Min.X+i%b.Dx(), b.Min.Y+i/b.Dx()).RGBA()
+				a[1+i] = uint8(v >> 8)
+			}
+			webpChunk(&frame, "ALPH", a)
+		case "VP8 ", "VP8L":
 			frame.Write(chunks[:end])
 		}
 		chunks = chunks[end:]

@@ -193,6 +193,7 @@ func AddFile(inputPath, outputPath string, opts Options) error {
 	}
 	return SaveImage(result, outputPath, color.NRGBA{255, 255, 255, 255})
 }
+
 func render(base, logo image.Image, opts Options) (image.Image, error) {
 	if logo != nil {
 		return addImageWatermark(base, logo, &ImageOptions{

@@ -97,6 +97,7 @@ func (s *Sequence) parsePNG(b []byte) error {
 				return ErrInvalid
 			}
 			ihdr = data
+			s.HighBitDepth = data[8] == 16
 			s.Width = int(be.Uint32(data))
 			s.Height = int(be.Uint32(data[4:]))
 		case "PLTE", "tRNS":
@@ -110,6 +111,9 @@ func (s *Sequence) parsePNG(b []byte) error {
 			}
 			count = int(be.Uint32(data))
 			s.Loop = int(be.Uint32(data[4:]))
+			if s.Loop > 0x7fffffff {
+				return ErrInvalid
+			}
 			if err := s.runtime.Admit(s.Width, s.Height, count, s.bytes); err != nil {
 				return err
 			}

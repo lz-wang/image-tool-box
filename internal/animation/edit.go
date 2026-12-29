@@ -52,7 +52,10 @@ func Edit(op, src, dst string, o EditOptions) error {
 		}
 		for i, f := range s.Frames {
 			ns := float64(f.Delay) / o.Factor
-			if ns > float64(MaxDuration) || f.Delay > 0 && ns < 1 {
+			if ns > float64(MaxDuration) {
+				return ErrLimit
+			}
+			if f.Delay > 0 && ns < 1 {
 				return fmt.Errorf("%w: speed outside time range", ErrInvalid)
 			}
 			s.Frames[i].Delay = time.Duration(math.Round(ns))
@@ -70,6 +73,9 @@ func Edit(op, src, dst string, o EditOptions) error {
 }
 
 func create(src, dst string, o EditOptions) error {
+	if err := imageio.RejectSameFile(src, dst); err != nil {
+		return err
+	}
 	if o.FPS <= 0 || o.FPS > 1000 || math.IsNaN(o.FPS) || o.Loop < 0 || o.Loop > 65535 {
 		return fmt.Errorf("%w: check fps and loop", ErrInvalid)
 	}
@@ -79,6 +85,9 @@ func create(src, dst string, o EditOptions) error {
 	}
 	s := &Sequence{Loop: o.Loop, runtime: o.Runtime}
 	for _, entry := range entries {
+		if err := o.Runtime.check(); err != nil {
+			return err
+		}
 		if entry.IsDir() {
 			continue
 		}
@@ -99,6 +108,11 @@ func create(src, dst string, o EditOptions) error {
 			return ErrLimit
 		}
 		s.bytes = max(s.bytes, 2*stat.Size())
+		if kind, err := imageio.AnimationFormat(path); err != nil {
+			return err
+		} else if kind != "" {
+			return fmt.Errorf("%w: expected a still image in %s", ErrInvalid, entry.Name())
+		}
 		info, err := imageio.Probe(path)
 		if err != nil {
 			return err

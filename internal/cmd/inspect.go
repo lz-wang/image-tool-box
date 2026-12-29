@@ -1,8 +1,6 @@
 package cmd
 
 import (
-	"imagetoolbox/internal/animation"
-
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,6 +8,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/filehash"
 	"imagetoolbox/internal/inspect"
 )

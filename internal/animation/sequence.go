@@ -36,12 +36,14 @@ func (rt Runtime) check() error {
 	}
 	return nil
 }
+
 func (rt Runtime) budget() int64 {
 	if rt.MaxWorkingBytes > 0 {
 		return rt.MaxWorkingBytes
 	}
 	return 512 << 20
 }
+
 func (rt Runtime) Admit(w, h, n int, extra int64) error {
 	if err := rt.check(); err != nil {
 		return err
@@ -59,6 +61,7 @@ func (rt Runtime) Admit(w, h, n int, extra int64) error {
 // display time, without any minimum delay a particular viewer might impose.
 type Sequence struct {
 	Format              string
+	HighBitDepth        bool // 16-bit PNG samples cannot be losslessly reduced to the 8-bit canvas.
 	Width, Height, Loop int
 	Frames              []Frame
 	background          color.NRGBA
@@ -66,6 +69,7 @@ type Sequence struct {
 	runtime             Runtime
 	bytes               int64
 }
+
 type Frame struct {
 	Rect                   image.Rectangle
 	Delay                  time.Duration
@@ -112,6 +116,9 @@ func Open(path string, rt Runtime) (*Sequence, error) {
 	st, err := f.Stat()
 	if err != nil {
 		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, ErrInvalid
 	}
 	if st.Size() > MaxInput || st.Size() > rt.budget()/2 {
 		return nil, ErrLimit

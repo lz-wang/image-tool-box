@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"fmt"
 	"image"
-	"imagetoolbox/internal/animation"
 	"os"
 	"time"
 
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/imageio"
 )
 

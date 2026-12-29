@@ -74,6 +74,7 @@ func ForTransform(input, output string, rt Runtime) (*Sequence, error) {
 	}
 	return s, err
 }
+
 func (s *Sequence) Save(path string, opts EncodeOptions) error {
 	kind, err := Target(path)
 	if err != nil {
@@ -90,6 +91,7 @@ type streamEncoder struct {
 	kind              string
 	opts              EncodeOptions
 	prev              *image.NRGBA
+	webpAlpha         bool
 }
 
 func (s *Sequence) Encode(out *os.File, kind string, o EncodeOptions) error {
@@ -101,6 +103,9 @@ func (s *Sequence) Encode(out *os.File, kind string, o EncodeOptions) error {
 		o.Quality = 100
 	}
 	if o.Quality < 1 || o.Quality > 100 || s.Loop < 0 || s.Duration() > MaxDuration {
+		return ErrInvalid
+	}
+	if kind == "apng" && s.Loop > 0x7fffffff {
 		return ErrInvalid
 	}
 	if err := s.runtime.Admit(o.Width, o.Height, len(s.Frames), s.bytes+8*int64(s.Width)*int64(s.Height)); err != nil {
@@ -219,6 +224,11 @@ func (s *Sequence) Encode(out *os.File, kind string, o EncodeOptions) error {
 		n, err := out.Seek(0, 1)
 		if err != nil {
 			return err
+		}
+		if e.webpAlpha {
+			if _, err = out.WriteAt([]byte{0x12}, 20); err != nil {
+				return err
+			}
 		}
 		var size [4]byte
 		le.PutUint32(size[:], uint32(n-8))

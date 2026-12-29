@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"imagetoolbox/internal/animation"
-
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/barcode"
 	"imagetoolbox/internal/compress"
 	"imagetoolbox/internal/imageio"
