@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"imagetoolbox/internal/animation"
+
 	"context"
 	"encoding/json"
 	"fmt"
@@ -48,6 +50,7 @@ EXAMPLES:
   itb inspect --hash sha256 --no-detail --format json image.png
   itb inspect --strict --full-decode --format json image.png`,
 		Flags: []cli.Flag{
+			&cli.BoolFlag{Name: "frames", Usage: "Decode every frame and include timing, offsets, blending and disposal"},
 			&cli.StringFlag{
 				Name:      "format",
 				Value:     "table",
@@ -114,7 +117,7 @@ func runInspect(ctx context.Context, cmd *cli.Command) error {
 		NoHash:     cmd.Bool("no-hash"),
 		Hashes:     algorithms,
 		Strict:     cmd.Bool("strict"),
-		FullDecode: cmd.Bool("full-decode"),
+		FullDecode: cmd.Bool("full-decode"), Frames: cmd.Bool("frames"), Runtime: animation.Runtime{Context: ctx},
 	})
 	if err != nil {
 		return err

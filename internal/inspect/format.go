@@ -42,7 +42,7 @@ type FormatSpec struct {
 // 并确保对应 decoder 已在上文 blank import 注册。
 var formatRegistry = []FormatSpec{
 	{Name: "png", CanonicalExtension: ".png", MIMEType: "image/png", DecodeSupported: true, FullDecodeSupported: true},
-	{Name: "apng", CanonicalExtension: ".apng", Aliases: []string{".png"}, MIMEType: "image/apng", DecodeSupported: true},
+	{Name: "apng", CanonicalExtension: ".apng", Aliases: []string{".png"}, MIMEType: "image/apng", DecodeSupported: true, FullDecodeSupported: true},
 	{Name: "jpeg", CanonicalExtension: ".jpg", MIMEType: "image/jpeg", DecodeSupported: true, FullDecodeSupported: true, Aliases: []string{".jpeg", ".jpe", ".jfif"}},
 	{Name: "gif", CanonicalExtension: ".gif", MIMEType: "image/gif", DecodeSupported: true, FullDecodeSupported: true},
 	{Name: "webp", CanonicalExtension: ".webp", MIMEType: "image/webp", DecodeSupported: true, FullDecodeSupported: true},

@@ -3,6 +3,7 @@ package inspect
 import (
 	"time"
 
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/filehash"
 )
 
@@ -19,6 +20,8 @@ type Options struct {
 
 	// FullDecode 为 true 时完整解码图片，逐帧检查 GIF 和动态 WebP。
 	FullDecode bool
+	Frames     bool
+	Runtime    animation.Runtime
 
 	// Hashes 是选择性计算的哈希算法集合；nil 且 NoHash=false 表示
 	// 全部计算（历史行为）。NoHash=true 时忽略本字段。
@@ -95,6 +98,7 @@ type ImageInfo struct {
 
 	// FrameCount 是 GIF 和动态 WebP 完整解码成功后的帧数。其他情况省略。
 	FrameCount int `json:"frame_count,omitempty"`
+	*AnimationInfo
 
 	// AnimationKnown 表示 animated 字段是否可信：
 	//   - GIF（DecodeAll）与 WebP（VP8X 头嗅探）→ true
@@ -103,6 +107,27 @@ type ImageInfo struct {
 	//     （此时 animated=false 是"未知"，不是"断言非动画"）
 	AnimationKnown bool `json:"animation_known"`
 	Animated       bool `json:"animated"`
+}
+
+type AnimationInfo struct {
+	DurationMS        float64     `json:"duration_ms"`
+	LoopCount         int         `json:"loop_count"`
+	CanvasWidth       int         `json:"canvas_width"`
+	CanvasHeight      int         `json:"canvas_height"`
+	AverageFPS        float64     `json:"average_fps,omitempty"`
+	VariableFrameRate bool        `json:"variable_frame_rate"`
+	FrameDelaysMS     []float64   `json:"frame_delays_ms,omitempty"`
+	Frames            []FrameInfo `json:"frames,omitempty"`
+}
+type FrameInfo struct {
+	Index    int     `json:"index"`
+	X        int     `json:"x"`
+	Y        int     `json:"y"`
+	Width    int     `json:"width"`
+	Height   int     `json:"height"`
+	DelayMS  float64 `json:"delay_ms"`
+	Blend    string  `json:"blend"`
+	Disposal string  `json:"disposal"`
 }
 
 type DetailInfo struct {

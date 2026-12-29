@@ -4,53 +4,57 @@ import (
 	"bytes"
 	"fmt"
 	"image"
-	"image/gif"
+	"imagetoolbox/internal/animation"
 	"os"
+	"time"
 
 	"imagetoolbox/internal/imageio"
 )
 
-// applyFullDecode 对 info 执行完整解码并回填 FullDecodeOK / FrameCount /
-// Animated / AnimationKnown：
-//
-//   - GIF：gif.DecodeAll 逐帧解码，FrameCount = len(g.Image)，
-//     FrameCount > 1 → Animated；即使单帧 GIF 也能给出确定结论
-//   - WebP：逐帧解码，动态 WebP 成功后记录帧数
-//   - JPEG/PNG 等静态格式：image.Decode 整图解码，动画状态恒为已知非动画
-//
-// 完整解码失败（文件头正常但后半部分损坏）时 FullDecodeOK 置为
-// false 并返回错误，由调用方决定 strict 报错还是记 warning。
-func applyFullDecode(path string, info *ImageInfo) error {
+// Publish frame metadata only after checking the entire sequence.
+func applyFullDecode(path string, info *ImageInfo, opts Options) error {
 	info.FullDecodeOK = new(false)
-
-	f, err := os.Open(path)
+	seq, err := animation.Open(path, opts.Runtime)
 	if err != nil {
-		return fmt.Errorf("打开图片失败: %w", err)
+		return err
 	}
-	defer f.Close()
-
-	switch info.Format {
-	case "gif":
-		g, err := gif.DecodeAll(f)
-		if err != nil {
+	if seq != nil {
+		if err := seq.Validate(); err != nil {
 			return err
 		}
-		info.FrameCount = len(g.Image)
-		info.Animated = len(g.Image) > 1
-	case "webp":
-		count, err := imageio.ValidateWebP(f)
-		if err != nil {
-			return err
+		info.FrameCount = len(seq.Frames)
+		info.Animated = seq.Format != "gif" || info.FrameCount > 1
+		a := &AnimationInfo{CanvasWidth: seq.Width, CanvasHeight: seq.Height, LoopCount: seq.Loop, DurationMS: float64(seq.Duration()) / float64(time.Millisecond)}
+		if a.DurationMS > 0 {
+			a.AverageFPS = 1000 * float64(info.FrameCount) / a.DurationMS
 		}
-		info.FrameCount = count
-		info.Animated = count > 0
-	default:
-		if _, _, err := image.Decode(f); err != nil {
+		for i, f := range seq.Frames {
+			if f.Delay != seq.Frames[0].Delay {
+				a.VariableFrameRate = true
+			}
+			if opts.Frames {
+				ms := float64(f.Delay) / float64(time.Millisecond)
+				a.FrameDelaysMS = append(a.FrameDelaysMS, ms)
+				a.Frames = append(a.Frames, FrameInfo{i, f.Rect.Min.X, f.Rect.Min.Y, f.Rect.Dx(), f.Rect.Dy(), ms, f.Blend, f.Disposal})
+			}
+		}
+		info.AnimationInfo = a
+	} else {
+		f, err := os.Open(path)
+		if err != nil {
+			return fmt.Errorf("打开图片失败: %w", err)
+		}
+		defer f.Close()
+		if info.Format == "webp" {
+			_, err = imageio.ValidateWebP(f)
+		} else {
+			_, _, err = image.Decode(f)
+		}
+		if err != nil {
 			return err
 		}
 		info.Animated = false
 	}
-
 	info.AnimationKnown = true
 	info.FullDecodeOK = new(true)
 	return nil
