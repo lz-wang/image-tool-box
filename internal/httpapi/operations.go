@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"imagetoolbox/internal/animation"
-
 	"context"
 	"fmt"
 	"image"
@@ -11,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/compress"
 	"imagetoolbox/internal/convert"
 	"imagetoolbox/internal/crop"
@@ -205,7 +204,10 @@ func convertImage(ctx context.Context, f form, dir string, cfg Config) (string, 
 		return "", "", 0, err
 	}
 	var frame *int
-	if _, ok := f.values["frame"]; ok {
+	if raw, ok := f.values["frame"]; ok {
+		if raw == "" {
+			return "", "", 0, fmt.Errorf("%w: empty frame index", errInvalidArgument)
+		}
 		frame = &index
 	}
 	format, err := transformFormat(f.values["to"])

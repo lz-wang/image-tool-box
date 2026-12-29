@@ -23,15 +23,10 @@ func (e *streamEncoder) pngHeader(buf *bytes.Buffer) {
 // PNG optimizes opaque frames to RGB. Force the same RGBA layout for all patches.
 type rgbaFrame struct{ image.Image }
 
-func (r rgbaFrame) Opaque() bool            { return false }
+func (r rgbaFrame) Opaque() bool { return false }
+
 func (r rgbaFrame) ColorModel() color.Model { return color.NRGBAModel }
 
-func absDuration(d time.Duration) time.Duration {
-	if d < 0 {
-		return -d
-	}
-	return d
-}
 func fraction(f Frame) (uint16, uint16) {
 	if f.denominator != 0 && time.Second*time.Duration(f.numerator)/time.Duration(f.denominator) == f.Delay {
 		return f.numerator, f.denominator
@@ -40,7 +35,7 @@ func fraction(f Frame) (uint16, uint16) {
 		return 0, 1000
 	}
 	// Recover short rational periods (for example 1/24 s) from nanosecond rounding.
-	if hz := time.Duration((time.Second + f.Delay/2) / f.Delay); hz > 0 && hz <= 65535 && absDuration(time.Second/hz-f.Delay) <= 1 {
+	if hz := time.Duration((time.Second + f.Delay/2) / f.Delay); hz > 0 && hz <= 65535 && (time.Second/hz-f.Delay).Abs() <= 1 {
 		return 1, uint16(hz)
 	}
 	// Keep exact integer millisecond values, including long display times.
@@ -57,6 +52,7 @@ func fraction(f Frame) (uint16, uint16) {
 	num := (int64(f.Delay)*den + int64(time.Second)/2) / int64(time.Second)
 	return uint16(max(1, num)), uint16(den)
 }
+
 func (e *streamEncoder) pngFrame(im image.Image, f Frame, idat, poster bool) error {
 	var raw, packet bytes.Buffer
 	enc := png.Encoder{CompressionLevel: png.BestCompression}

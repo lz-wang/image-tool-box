@@ -22,6 +22,7 @@ func fixture(t *testing.T, data []byte) string {
 	}
 	return path
 }
+
 func gifFixture(t *testing.T) string {
 	t.Helper()
 	palette := color.Palette{color.Transparent, color.RGBA{255, 0, 0, 255}, color.RGBA{0, 255, 0, 255}}
@@ -39,6 +40,7 @@ func gifFixture(t *testing.T) string {
 	}
 	return fixture(t, buf.Bytes())
 }
+
 func TestGIFPlayer(t *testing.T) {
 	path := gifFixture(t)
 	s, err := Open(path, Runtime{})
@@ -71,6 +73,7 @@ func TestGIFPlayer(t *testing.T) {
 		t.Fatal("missing cancellation")
 	}
 }
+
 func TestAPNGPosterAndDamage(t *testing.T) {
 	var src bytes.Buffer
 	if err := png.Encode(&src, image.NewNRGBA(image.Rect(0, 0, 3, 2))); err != nil {

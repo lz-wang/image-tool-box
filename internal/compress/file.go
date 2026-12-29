@@ -180,14 +180,18 @@ func CompressFile(ctx context.Context, inputPath, outputPath string, opts FileOp
 	// 安全提交：输出先落目标目录临时文件，全部成功并校验后 rename
 	outStat, err := commitOutput(outputPath, format, func(tmp *os.File) error {
 		if seq != nil {
-			if err := seq.Encode(tmp, seq.Format, animation.EncodeOptions{Quality: opts.Quality}); err != nil {
+			if seq.HighBitDepth {
+				if err := seq.Validate(); err != nil {
+					return err
+				}
+			} else if err := seq.Encode(tmp, seq.Format, animation.EncodeOptions{Quality: opts.Quality}); err != nil {
 				return err
 			}
 			size, err := tmp.Seek(0, io.SeekCurrent)
 			if err != nil {
 				return err
 			}
-			if size >= snapshot.Size() {
+			if seq.HighBitDepth || size >= snapshot.Size() {
 				// The encoder decoded all source frames. Keep the validated original if
 				// recompression cannot save space or would reduce quality for no benefit.
 				reused = true

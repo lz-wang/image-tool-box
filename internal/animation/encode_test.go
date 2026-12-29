@@ -3,11 +3,13 @@ package animation
 import (
 	"errors"
 	"image"
-	"imagetoolbox/internal/imageio"
+	"image/color"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"imagetoolbox/internal/imageio"
 )
 
 func TestRoundtrip(t *testing.T) {
@@ -111,5 +113,63 @@ func TestEditSequence(t *testing.T) {
 	_, g, _, _ := im.At(1, 0).RGBA()
 	if g != 65535 {
 		t.Fatal("offset frame not composited")
+	}
+}
+
+func TestAlphaAndPatchRoundtrip(t *testing.T) {
+	for _, kind := range []string{"apng", "webp", "gif", "lossy.webp"} {
+		t.Run(kind, func(t *testing.T) {
+			s := &Sequence{Width: 17, Height: 19}
+			for i := range 3 {
+				f := Frame{Rect: image.Rect(0, 0, 17, 19), Delay: 100 * time.Millisecond, Blend: "source"}
+				f.decode = func() (image.Image, error) {
+					im := image.NewNRGBA(f.Rect)
+					a := uint8(255)
+					if kind != "gif" {
+						a = 127
+					}
+					im.SetNRGBA(3+i, 5, color.NRGBA{R: 200, G: 147, B: 91, A: a})
+					return im, nil
+				}
+				if err := s.add(f); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := filepath.Join(t.TempDir(), "sequence."+kind)
+			if err := s.Save(path, EncodeOptions{Lossless: kind != "lossy.webp"}); err != nil {
+				t.Fatal(err)
+			}
+			seq, err := Open(path, Runtime{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := seq.Player()
+			for i := range seq.Frames {
+				im, err := p.Next()
+				if err != nil {
+					t.Fatal(err)
+				}
+				expected := uint8(127)
+				if kind == "gif" {
+					expected = 255
+				}
+				if im.NRGBAAt(2+i, 5).A != 0 || im.NRGBAAt(3+i, 5).A != expected {
+					t.Fatalf("frame %d: %+v %+v", i, im.NRGBAAt(2+i, 5), im.NRGBAAt(3+i, 5))
+				}
+			}
+		})
+	}
+}
+
+func TestAnimationLimits(t *testing.T) {
+	rt := Runtime{}
+	for _, v := range [][3]int{{1, 1, MaxFrames + 1}, {2000, 2000, 200}, {65536, 1, 1}, {8192, 8192, 1}} {
+		if !errors.Is(rt.Admit(v[0], v[1], v[2], 0), ErrLimit) {
+			t.Fatal(v)
+		}
+	}
+	src := gifFixture(t)
+	if err := Edit("speed", src, filepath.Join(t.TempDir(), "out.webp"), EditOptions{Factor: 0.00001}); !errors.Is(err, ErrLimit) {
+		t.Fatal(err)
 	}
 }

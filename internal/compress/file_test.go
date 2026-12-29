@@ -1,8 +1,13 @@
 package compress
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -56,5 +61,39 @@ func TestCompressFileStopsBeforeStartingCommandsWhenContextIsCancelled(t *testin
 	_, err := CompressFile(ctx, "missing.png", "output.png", FileOptions{})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("CompressFile() error = %v, want context.Canceled", err)
+	}
+}
+
+func TestAnimationPreserve16BitPNG(t *testing.T) {
+	var raw, apng bytes.Buffer
+	im := image.NewNRGBA64(image.Rect(0, 0, 32, 32))
+	im.Pix[1] = 1
+	if err := png.Encode(&raw, im); err != nil {
+		t.Fatal(err)
+	}
+	b := raw.Bytes()
+	apng.Write(b[:33])
+	chunk := func(name string, data []byte) {
+		binary.Write(&apng, binary.BigEndian, uint32(len(data)))
+		block := append([]byte(name), data...)
+		apng.Write(block)
+		binary.Write(&apng, binary.BigEndian, crc32.ChecksumIEEE(block))
+	}
+	chunk("acTL", []byte{0, 0, 0, 1, 0, 0, 0, 0})
+	ctrl := make([]byte, 26)
+	ctrl[7] = 32
+	ctrl[11] = 32
+	chunk("fcTL", ctrl)
+	// Make an otherwise identical 8-bit encoding smaller than this file.
+	chunk("tEXt", append([]byte("note\x00"), bytes.Repeat([]byte("x"), 1024)...))
+	apng.Write(b[33:])
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "src.png"), filepath.Join(dir, "dst.png")
+	if err := os.WriteFile(src, apng.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := CompressFile(context.Background(), src, dst, FileOptions{})
+	if err != nil || result.InputSHA256 != result.OutputSHA256 || result.Processor != "animation-original" {
+		t.Fatalf("%+v: %v", result, err)
 	}
 }
