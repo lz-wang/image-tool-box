@@ -25,7 +25,7 @@ file hashes.
 
 Content is recognized from the file itself (magic bytes plus
 streamed XML for SVG), never from its extension. PNG, JPEG,
-GIF, WebP, BMP, and TIFF are raster-decodable; SVG is
+GIF, APNG, WebP, BMP and TIFF are raster-decodable; SVG is
 recognized as an image (recognized=true) but is never
 raster-decoded (decode_supported=false) — that is not an
 error, and files without explicit SVG dimensions are valid.
@@ -35,10 +35,11 @@ image. Detailed metadata and all hashes are included by
 default; use --no-detail / --hash / --no-hash to trim the
 output.
 
---full-decode checks the entire image. For GIF and animated
-WebP, it decodes every frame and reports the frame count
+--full-decode checks the entire image. For GIF, animated WebP
+and APNG, it checks each frame and reports the frame count
 only if all frames pass. Use --strict with --full-decode
-to reject damaged images before upload.
+to reject damaged images before upload. Use --frames to
+include individual frame details.
 
 EXAMPLES:
   itb inspect photo.jpg
@@ -72,7 +73,7 @@ EXAMPLES:
 			},
 			&cli.BoolFlag{
 				Name:  "full-decode",
-				Usage: "Decode the entire image and count all frames in GIF and animated WebP files",
+				Usage: "Decode the entire image and count all frames in GIF, animated WebP and APNG files",
 			},
 		},
 		// --hash 与 --no-hash 是互斥的哈希策略

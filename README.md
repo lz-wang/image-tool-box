@@ -64,8 +64,11 @@ brew install lz-wang/tap/itb
 
 运行 `itb compress photo.png` 生成 `photo_compressed.png` 并保留原图。
 
-上传前可用 `itb inspect --strict --full-decode --format json animation.webp` 逐帧检查动态 WebP 或 GIF。任一帧解码失败时，命令返回非零退出码。
+上传前可用 `itb inspect --strict --full-decode --format json animation.webp` 逐帧检查GIF、动态 WebP 或 APNG。任一帧解码失败时，命令返回非零退出码。
 
+用 `itb resize --width 320 input.gif small.webp` 缩放并保留动画。用 `itb convert --frame 0 input.gif poster.png` 提取首帧静图。
+
+- [动图转换、编辑与校验](docs/guides/animation.md)
 - [图片压缩、变换、质量比较与检查](docs/guides/images.md)
 - [条码生成与解码](docs/guides/barcodes.md)
 - [HTTP 服务](docs/guides/server.md)

@@ -2,9 +2,11 @@
 
 [中文](images.md) · [English](images-en.md) · [README](../../README.md)
 
+多帧 GIF、动态 WebP 和 APNG 见[动图处理](animation.md)。动图输出到 `.png` 时保留动画。需要静图时用 `convert --frame 0`。
+
 ## 压缩图片
 
-自动检测图片格式（PNG/JPEG）并压缩，默认保留原文件：
+自动检测图片格式（PNG/JPEG 或动图）并压缩，默认保留原文件：
 
 ```bash
 # 压缩 PNG 图片（输出 photo_compressed.png）
@@ -43,7 +45,7 @@
 }
 ```
 
-`processor` 固定为 `pngquant+oxipng`（PNG）或 `djpeg+cjpeg`（JPEG）；
+静图 `processor` 为 `pngquant+oxipng`（PNG）或 `djpeg+cjpeg`（JPEG）；
 输入/输出的 `sha256` 由共享的 `internal/filehash` 单遍流式计算，输入侧
 附带可观察变化检测（读取期间源文件被修改时以 `E_SOURCE_CHANGED` 失败）。
 
@@ -176,7 +178,7 @@
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
-| `<src>` | (必填) | 输入图片路径（仅 `jpg` / `jpeg` / `png` / `webp`） |
+| `<src>` | (必填) | 静图或动图路径 |
 | `[dst]` | `*_rotated.*` | 输出路径，省略时在原文件名后加 `_rotated` |
 | `--angle` | (必填) | 旋转角度（度）：正数逆时针、负数顺时针；支持小数，范围 `(-360, 360)` 且不能为 `0` |
 
@@ -184,16 +186,16 @@
 
 旋转语义：
 
-- 输入遵循统一的 transform 契约：仅 JPEG/PNG/WebP，JPEG 的 EXIF Orientation 先归一化，再执行本次旋转
+- 动图旋转完整画布。JPEG 先归一化 EXIF 方向，再执行旋转
 - 任意角度按 imaging 的旋转包围盒规则调整输出画布，避免常规角度下裁掉主体内容；未覆盖区域 PNG/WebP 保持透明，JPEG 铺白色背景
 - `<dst>` 不得与 `<src>` 指向同一实际文件（等价路径、hard link、symlink 均拒绝）；HTTP API 同样暴露 `rotate`
 
 ## 图像格式转换
 
-支持 `jpg/jpeg/png/webp` 互转，输出格式完全由必填 `<dst>` 的扩展名指定。输入仅接受 `jpg/jpeg/png/webp`；转换时 **JPEG** 的 EXIF Orientation 会应用到实际像素（WebP 携带的 orientation 元数据当前不处理），输出不保留 EXIF/GPS/XMP 等 metadata。
+支持 `jpg/jpeg/png/webp` 互转，输出格式完全由必填 `<dst>` 的扩展名指定。动图还支持 `.gif` 和 `.apng`。转换时 **JPEG** 的 EXIF Orientation 会应用到实际像素（WebP 携带的 orientation 元数据当前不处理），输出不保留 EXIF/GPS/XMP 等 metadata。
 
 **输入格式与 Orientation 统一契约**（适用于 `convert` / `resize` / `crop` / `rotate` / `watermark`）：
-所有变换命令的输入都严格限定 `JPEG/PNG/WebP`（GIF/BMP/TIFF 一律拒绝，杜绝 animated GIF 被静默处理首帧），并且 **JPEG EXIF Orientation 一律烘焙进像素**——`resize`/`crop`/`rotate`/`watermark` 的计划推导与资源准入基于应用旋转后的逻辑尺寸，与最终输出一致。
+静图变换接受 JPEG、PNG 和 WebP。动画变换接受多帧 GIF、动态 WebP 和 APNG。JPEG 先归一化 EXIF 方向，尺寸规划与实际像素使用相同方向。
 
 ```bash
 # 转为 WebP
@@ -219,8 +221,9 @@
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
-| `<src>` | (必填) | 输入图片路径（仅 `jpg` / `jpeg` / `png` / `webp`） |
-| `<dst>` | (必填) | 输出路径；目标格式由 `.jpg` / `.jpeg` / `.png` / `.webp` 扩展名决定 |
+| `<src>` | (必填) | 静图或动图路径 |
+| `--frame` | — | 按从 0 开始的序号提取完整画面 |
+| `<dst>` | (必填) | 输出路径；目标格式由 `.jpg` / `.jpeg` / `.png` / `.webp` / `.gif` / `.apng` 扩展名决定 |
 | `-q, --quality` | `80` | JPEG/WebP 输出质量；WebP 无损模式下表示压缩强度，PNG 忽略该参数 |
 | `--lossless` | `false` | 使用 WebP 无损编码；PNG 始终为无损格式，该参数对 PNG 无额外影响 |
 | `--background` | `#FFFFFF` | 输出 JPEG 时透明区域使用的背景色（必须为不透明颜色） |
@@ -229,7 +232,7 @@
 
 ## 灰度转换
 
-`grayscale <src> [dst]` 将 JPEG/PNG/WebP 转为不透明灰度图，先应用 JPEG EXIF 方向，再合成背景、计算 BT.601 风格 luma 并量化。尺寸保持不变，输入输出不能指向同一实际文件。
+`grayscale <src> [dst]` 将静图或动图转为不透明灰度图，先应用 JPEG EXIF 方向，再合成背景、计算 BT.601 风格 luma 并量化。尺寸保持不变，输入输出不能指向同一实际文件。
 
 ```bash
 itb grayscale photo.jpg
@@ -242,7 +245,7 @@ itb grayscale --levels 16 --dither fs resized.png eink.png
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
-| `[dst]` | `<name>_grayscale.png` | 输出路径；扩展名决定 PNG/JPEG/WebP 编码 |
+| `[dst]` | `<name>_grayscale.png` | 输出路径；扩展名决定静图或动图编码 |
 | `--levels` | `256` | `2` / `4` / `16` / `256` 个灰阶 |
 | `--dither` | `none` | `none` / `fs`（蛇形 Floyd–Steinberg）/ `ordered`（Bayer 4×4）；抖动要求灰阶少于 256 |
 | `--background` | `#FFFFFF` | 所有输出格式均先合成此不透明背景，支持 `#RGB` / `#RRGGBB` / `#RRGGBBAA` |
@@ -256,7 +259,7 @@ Unix 上新输出使用私有权限（0600，再受 umask 限制），替换已�
 
 灰度等图片变换命令不支持的输入/目标格式返回 CLI `E_INVALID_ARGUMENT`；条码解码的非法图像保留其领域契约 `E_FILE_READ`。HTTP 灰度接口的非法 `to` 参数返回 `400 invalid_argument`，不支持的输入媒体返回 `415 unsupported_format`；服务端输出创建、编码、关闭或提交失败返回 `500 internal_error`，响应不泄漏内部路径。
 
-PNG 固定输出 Gray8 单通道，`--levels 16` 表示仅使用 16 个灰度值，不是 Gray4 打包。JPEG/WebP 不承诺单通道编码，有损编码也可能改变离散灰度值；需要精确保留灰阶时使用 PNG 或无损 WebP。输出先在同目录完整暂存后替换，提交前失败保留旧目标；Unix rename 原子替换，Windows 不保证原子性。
+静态 PNG 固定输出 Gray8 单通道，`--levels 16` 表示仅使用 16 个灰度值，不是 Gray4 打包。JPEG/WebP 不承诺单通道编码，有损编码也可能改变离散灰度值；需要精确保留灰阶时使用 PNG 或无损 WebP。输出先在同目录完整暂存后替换，提交前失败保留旧目标；Unix rename 原子替换，Windows 不保证原子性。
 
 墨水屏照片可先试 16 灰阶 + FS，文字/漫画先试不抖动。先缩放、后抖动，避免插值破坏灰阶分布；最终效果需在目标设备检查。默认 256 灰阶无抖动。不提供设备 Profile、亮度/对比度增强或硬件像素打包。
 
@@ -367,7 +370,7 @@ PNG 固定输出 Gray8 单通道，`--levels 16` 表示仅使用 16 个灰度值
 
 比较语义：
 
-- 支持 JPEG / PNG / WebP；JPEG 的 EXIF Orientation 已归一化，比较的是实际视觉像素
+- 支持静图之间或相同时间轴的动图之间的比较。JPEG 的 EXIF Orientation 已归一化，比较的是实际视觉像素
 - 两张图片的逻辑尺寸必须完全一致（`1920×1080` 与 `1280×720` 会直接报错），不会隐式 resize / crop / pad
 - `<src>` 与 `<dst>` 都是只读输入，同一文件自我比较是合法的 sanity check（输出 `PSNR: +Inf dB`）
 - SSIM 要求两边均 ≥ 11×11；MS-SSIM 固定五尺度，要求短边 ≥ 161 像素，小图请改用 `--psnr` 或 `--ssim`
@@ -387,7 +390,7 @@ MS-SSIM: 0.987423
 读取图片文件信息、内容识别结论、图像基本信息、详细元数据和文件 hash。
 
 **内容识别（`itb.inspect.v3` 起）**：格式从**文件内容**识别（magic 嗅探 + SVG 流式
-XML 解析），从不依赖扩展名。支持识别 PNG / JPEG / GIF / WebP / BMP / TIFF / SVG：
+XML 解析），从不依赖扩展名。支持识别 PNG / APNG / JPEG / GIF / WebP / BMP / TIFF / SVG：
 其中 BMP、TIFF 可完整光栅解码（基于 `golang.org/x/image`）；SVG 会被识别为图片
 （`recognized=true`）但**不做光栅解码**（`decode_supported=false`）——这是能力边界
 而非文件损坏，没有显式 width/height 的 SVG 同样合法。SVG 识别后会做**完整 XML
@@ -413,7 +416,7 @@ XML 解析），从不依赖扩展名。支持识别 PNG / JPEG / GIF / WebP / B
 # 只计算指定算法（可重复指定）
 ./itb inspect --hash sha256 --hash crc32 --no-detail --format json photo.jpg
 
-# 上传前完整解码，逐帧检查 GIF 和动态 WebP
+# 上传前完整解码，逐帧检查 GIF、动态 WebP 和 APNG
 ./itb inspect --strict --full-decode --format json image.png
 ```
 
@@ -429,7 +432,8 @@ XML 解析），从不依赖扩展名。支持识别 PNG / JPEG / GIF / WebP / B
 | `--hash` | (全部) | 只计算指定算法（可重复：`sha256` / `sha1` / `md5` / `crc32`）；未指定时计算全部 |
 | `--no-hash` | `false` | 不计算文件 hash（与 `--hash` 互斥） |
 | `--strict` | `false` | 图像解析失败时直接返回错误 |
-| `--full-decode` | `false` | 完整解码图片。逐帧检查 GIF 和动态 WebP，成功后报告帧数 |
+| `--frames` | `false` | 完整解码并显示逐帧时长、矩形、混合与处置方式 |
+| `--full-decode` | `false` | 完整解码图片。逐帧检查 GIF、动态 WebP 和 APNG，成功后报告帧数 |
 
 </details>
 
@@ -468,11 +472,11 @@ JSON 契约版本为 `itb.inspect.v3`。v3 新增 `content` 内容识别对象�
 （`error.decode_config_failed`，`--strict` 报错）；已识别为 SVG 但文档结构损坏
 的文件输出 `error.structure_invalid`（`--strict` 报错）。
 
-默认检查不解码像素，可能漏掉后续帧的损坏。加上 `--full-decode` 后，`inspect` 逐帧解码 GIF 和动态 WebP。任一帧解码失败时，`--strict` 使命令失败。未启用 `--strict` 时，结果包含 `warnings` 和 `full_decode_ok=false`，不返回部分帧数。
+默认检查不解码像素，可能漏掉后续帧的损坏。加上 `--full-decode` 后，`inspect` 逐帧解码 GIF、动态 WebP 和 APNG。任一帧解码失败时，`--strict` 使命令失败。未启用 `--strict` 时，结果包含 `warnings` 和 `full_decode_ok=false`，不返回部分帧数。
 
 | 字段 | 说明 |
 |------|------|
 | `full_decode_ok` | 未尝试时省略。完整解码成功为 `true`，失败为 `false` |
-| `frame_count` | GIF 和动态 WebP 完整解码成功后的帧数。静态 WebP 省略此字段 |
-| `animation_known` | `animated` 是否可信：JPEG/PNG/BMP/TIFF 恒为 `true`；GIF 需要 `--full-decode`；WebP 来自 VP8X 头嗅探 |
+| `frame_count` | GIF、动态 WebP 和 APNG 完整解码成功后的帧数。静态 WebP 省略此字段 |
+| `animation_known` | 使用 `animated` 前检查此字段。GIF 需完整解码，WebP 检查 VP8X，PNG 检查动画控制块 |
 | `animated` | 动画状态，仅在 `animation_known=true` 时有意义 |

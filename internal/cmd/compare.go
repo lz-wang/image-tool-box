@@ -31,10 +31,11 @@ DEFAULTS:
   metrics are computed.
 
 CONSTRAINTS:
-  Supported formats are JPEG / PNG / WebP. JPEG EXIF
+  Still formats are JPEG / PNG / WebP. JPEG EXIF
   Orientation is normalized, so metrics compare the actual
   visual pixels.
-  Compare animations with identical timing, dimensions and plays.
+  Compare GIF, WebP or APNG animations with identical timing,
+  dimensions and plays.
   PSNR pools squared errors. SSIM and MS-SSIM average frame scores.
   Both images must have exactly the same logical dimensions;
   there is no implicit resize, crop, or padding.

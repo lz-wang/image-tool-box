@@ -2,6 +2,8 @@
 
 仅在需要通过 HTTP 集成图片处理或部署服务时读取。本地处理优先使用命令行。
 
+动图使用现有图片端点。先读[动图处理](animation.md)。`inspect` 的 `frames=true` 返回逐帧信息。`convert` 的 `frame=0` 提取第一帧。`animation` 命令组和 `compare` 仅支持 CLI。
+
 ## 启动与认证
 
 先通过安全环境注入 `ITB_API_TOKEN`，再启动：
@@ -53,7 +55,7 @@ curl --fail-with-body -X POST http://127.0.0.1:8080/api/v1/grayscale \
   -F 'input=@photo.jpg' -F 'levels=16' -F 'dither=fs' -F 'to=png' -o eink.png
 ```
 
-字段为 `input`、`levels`（默认 256）、`dither`（none）、`background`（#FFFFFF）、`to`（png）、`quality`（90）、`lossless`（false）。参数规则见 [灰度转换](image-operations.md#灰度转换)。PNG 为不透明 Gray8；HTTP 不接受 `format`。完整解码前按逻辑尺寸检查工作集 `12WH`，FS 另加 `16(W+2)`；超限返回 `413 image_too_large`。
+字段为 `input`、`levels`（默认 256）、`dither`（none）、`background`（#FFFFFF）、`to`（png）、`quality`（90）、`lossless`（false）。参数规则见 [灰度转换](image-operations.md#灰度转换)。静态 PNG 为不透明 Gray8；HTTP 不接受 `format`。完整解码前按逻辑尺寸检查工作集 `12WH`，FS 另加 `16(W+2)`；超限返回 `413 image_too_large`。
 
 ## 条码接口
 

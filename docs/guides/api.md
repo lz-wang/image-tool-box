@@ -19,16 +19,16 @@ Field types are part of the multipart contract. `input` must be a file upload. O
 | `POST /api/v1/resize` | `input`, `width`, `height`, `percent`, `mode`, `anchor`, `filter` |
 | `POST /api/v1/crop` | `input`, `anchor`, `width`, `height` |
 | `POST /api/v1/rotate` | `input`, `angle` |
-| `POST /api/v1/convert` | `input`, `to`, `quality`, `lossless`, `background` |
+| `POST /api/v1/convert` | `input`, `to`, `quality`, `lossless`, `background`, `frame` |
 | `POST /api/v1/grayscale` | `input`, `levels`, `dither`, `background`, `to`, `quality`, `lossless` |
 | `POST /api/v1/watermark` | `input`, `text`, `image`, `mode`, `color`, `space`, `angle`, `opacity`, `font`, `font-size`, `position`, `margin`, `scale` |
-| `POST /api/v1/inspect` | `input`, `detail`, `no-detail`, `no-hash`, `strict`, `full-decode` |
+| `POST /api/v1/inspect` | `input`, `detail`, `no-detail`, `no-hash`, `strict`, `full-decode`, `frames` |
 | `POST /api/v1/barcode/generate` | `symbology`, `data`, `error-correction`, `module-size`, `border`, `module-width`, `module-height`, `no-draw-text` (no file upload) |
 | `POST /api/v1/barcode/decode` | `input`, optional comma-separated `symbology` |
 
 `inspect` never requires a decodable image: with `strict` unset (or `false`) it returns file metadata plus an `error` object for undecodable inputs; with `strict=true` decoding failures return `400`.
 
-`full-decode=true` decodes the entire image, including every frame of a GIF or animated WebP.
+`full-decode=true` decodes the entire image, including every frame of a GIF, animated WebP or APNG.
 The `itb.inspect.v3` response reports `image.frame_count` for these formats only after all frames pass.
 Check `image.animation_known` before using `image.animated`. The response omits `image.full_decode_ok` if the decoder did not run.
 With `strict=true`, a decoding failure returns HTTP 400. Otherwise, a full decode failure produces `warnings` and `image.full_decode_ok=false`.
@@ -37,7 +37,15 @@ With `strict=true`, a decoding failure returns HTTP 400. Otherwise, a full decod
 
 For `resize`, `filter` accepts `nearest`, `linear`, `mitchell`, `catmullrom`, or `lanczos`. If omitted, `lanczos` is used. `mitchell` is the Mitchell-Netravali cubic filter — smoother output with less ringing than Catmull-Rom.
 
-`convert` only accepts JPEG/PNG/WebP inputs; other decodable formats (GIF/BMP/TIFF) return `415 unsupported_format`. HTTP `to` is transport-only: the adapter constructs a temporary output path with that extension, and the convert domain layer derives its target format solely from that output path. The same input-format limit applies to every transform endpoint (`resize`/`crop`/`rotate`/`watermark` reject GIF/BMP/TIFF the same way), and the EXIF orientation of JPEG inputs is applied to the pixels for all of them (orientation metadata embedded in WebP files is not processed). Size admission and plan derivation run on the post-rotation logical dimensions, matching the decoded image bounds. Alpha is preserved for PNG/WebP output in both lossy and lossless modes. `background` applies to JPEG output only: an invalid or non-opaque value (e.g. `#00000000`) is rejected with `400 invalid_argument` when converting to JPEG, and background values are ignored for other targets.
+### Animations
+
+`resize`, `crop`, `rotate`, `convert`, `grayscale`, `watermark` and `compress` process multi-frame GIF, animated WebP and APNG. For animated `convert` and `grayscale` output, specify `to=gif`, `webp`, `apng` or `png`. Both PNG targets produce APNG. To obtain a still, use `convert` with a zero-based `frame` and a still target. For example, `frame=0` and `to=jpeg` select the first displayed frame. Single-frame GIFs and animated watermark images return `415 unsupported_format` on transforms.
+
+For `inspect`, `frames=true` enables full decoding and adds frame timing, positions, blend and disposal information. Animation limits apply before canvas allocation. Over-budget requests return `413 image_too_large`. See [Animation processing](animation-en.md) for limits, rounding and compression behavior. Sequence editing and quality comparison are CLI-only.
+
+### Still images
+
+Transforms accept JPEG, PNG and WebP stills. HTTP `to` is transport-only: the adapter constructs a temporary output path with that extension, and the convert domain layer derives its target format solely from that output path. All transforms apply JPEG EXIF orientation to pixels. They ignore WebP orientation metadata. Size admission and plan derivation run on the post-rotation logical dimensions, matching the decoded image bounds. Alpha is preserved for PNG/WebP output in both lossy and lossless modes. `background` applies to JPEG output only: an invalid or non-opaque value (e.g. `#00000000`) is rejected with `400 invalid_argument` when converting to JPEG, and background values are ignored for other targets.
 
 `rotate` rotates by a floating-point `angle` in degrees: positive = counter-clockwise, negative = clockwise, range `(-360, 360)`, never `0`. Exact `90/180/270` are interpolation-free; arbitrary angles adjust the output canvas as needed (uncovered areas stay transparent for PNG/WebP and flatten onto white for JPEG). The planned output dimensions are admitted before allocation, so an angle that would expand a valid input beyond the limits returns `413 image_too_large`. The rotate working set (an NRGBA source copy plus the output canvas for arbitrary angles) is admitted against `--max-working-bytes` before allocation as well.
 
@@ -49,9 +57,9 @@ An invalid grayscale `to` (e.g. `avif`) returns `400 invalid_argument`; unsuppor
 
 Omitted `levels` and `quality` use their domain defaults (256 and 90). Explicit `0` or an empty value for either field returns `400 invalid_argument`, matching the CLI's rejection of zero values. Direct domain callers can still use `Options{}` to request defaults.
 
-`grayscale` accepts JPEG/PNG/WebP with JPEG EXIF normalization, keeps dimensions unchanged and returns opaque grayscale pixels. Defaults: `levels=256`, `dither=none`, `background=#FFFFFF`, `to=png`, `quality=90`, `lossless=false`. `levels` is an integer (`2`/`4`/`16`/`256`); `dither` is `none`, serpentine `fs`, or 4×4 Bayer `ordered`. Dithering requires fewer than 256 levels. Background is composited before luma conversion for **all** output formats and must be opaque. Unlike convert, grayscale does not preserve alpha.
+`grayscale` accepts stills and animations with JPEG EXIF normalization, keeps dimensions unchanged and returns opaque grayscale pixels. Defaults: `levels=256`, `dither=none`, `background=#FFFFFF`, `to=png`, `quality=90`, `lossless=false`. `levels` is an integer (`2`/`4`/`16`/`256`); `dither` is `none`, serpentine `fs`, or 4×4 Bayer `ordered`. Dithering requires fewer than 256 levels. Background is composited before luma conversion for **all** output formats and must be opaque. Unlike convert, grayscale does not preserve alpha.
 
-`to` is transport-only (`png`/`jpg`/`jpeg`/`webp`); the domain derives encoding from the adapter's output path. PNG is single-channel Gray8 even with 2/4/16 levels; JPEG/WebP do not promise a single-channel file. Lossy encoding may alter the discrete levels. `quality` accepts 1–100, is ignored for PNG and controls effort for lossless WebP. `lossless=true` is accepted for PNG/WebP and rejected for JPEG. The attachment name defaults to `<name>_grayscale.png`. HTTP has no `format` field and returns existing structured HTTP errors.
+For stills, `to` is transport-only (`png`/`jpg`/`jpeg`/`webp`); the domain derives encoding from the adapter's output path. Static PNG is single-channel Gray8 even with 2/4/16 levels; JPEG/WebP do not promise a single-channel file. Lossy encoding may alter the discrete levels. `quality` accepts 1–100, is ignored for PNG and controls effort for lossless WebP. `lossless=true` is accepted for PNG/WebP and rejected for JPEG. The attachment name defaults to `<name>_grayscale.png`. HTTP has no `format` field and returns existing structured HTTP errors.
 
 Before full decode, grayscale admits the logical dimensions and an estimated working set of `12*width*height` bytes plus `16*(width+2)` bytes for FS row buffers. This is a conservative admission estimate, not an exact process-memory ceiling. Exceeding `--max-working-bytes` returns `413 image_too_large`. Resize before dithering in a separate operation.
 
@@ -67,7 +75,7 @@ Generation requires `symbology` and `data`; supported values are `qr`, `code128`
 
 Generation returns `image/png`, attachment `barcode.png`, `X-ITB-Operation: barcode.generate`, `X-ITB-Barcode-Symbology`, `X-ITB-Input-Size: 0` and `X-ITB-Output-Size`. There are no HTTP `output`, `force` or `format` fields. It calls the domain `GeneratePlan`, admits output dimensions, pixel count and `WorkingBytes` before rendering, and removes the per-request temporary file after responding. The plan includes the complete fixed-font text with 10 px margins on each side; long compact linear codes may therefore be wider when text is enabled. Admission uses that full width.
 
-Decoding accepts JPEG/PNG/WebP, with JPEG EXIF Orientation normalized and alpha composited onto white. Omitted `symbology` searches all seven formats; e.g. `qr,micro-qr,rmqr` restricts the search. The `itb.barcode.decode.v1` JSON contains `input{path,width,height}` and `codes[]{text,symbology,points}`. `input.path` is the sanitized client filename, never a server path. Points are four pixel coordinates in top-left, top-right, bottom-right, bottom-left order in the normalized image. Multiple results and identical text at different positions are preserved. **No detected codes returns HTTP 200 with `codes: []`.** Invalid formats/parameters fail with 400, unsupported image formats with 415, and unavailable or failed native readers with 500 `internal_error`.
+Decoding accepts static JPEG/PNG/WebP, with JPEG EXIF Orientation normalized and alpha composited onto white. Omitted `symbology` searches all seven formats; e.g. `qr,micro-qr,rmqr` restricts the search. The `itb.barcode.decode.v1` JSON contains `input{path,width,height}` and `codes[]{text,symbology,points}`. `input.path` is the sanitized client filename, never a server path. Points are four pixel coordinates in top-left, top-right, bottom-right, bottom-left order in the normalized image. Multiple results and identical text at different positions are preserved. **No detected codes returns HTTP 200 with `codes: []`.** Invalid formats/parameters fail with 400, unsupported image formats with 415, and unavailable or failed native readers with 500 `internal_error`.
 
 Both endpoints use the existing token authentication, concurrency, timeout and multipart limits. Decode input dimensions and working memory (decoded image, Gray8, protocol and native scratch estimate) are admitted before full decode or pixel allocation; domain limits additionally cap inputs at 64 Mi pixels and 32768 px per dimension. Limit failures return 413 `image_too_large`. The native process follows request cancellation/deadlines.
 

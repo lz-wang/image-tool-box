@@ -16,6 +16,7 @@
 - 根目录的 `test-images/` 仅作手动验证（已 gitignore），不要在测试里引用。
 - 纯 Go 单元测试不依赖内嵌工具。压缩与条码解码的原生集成测试另行验证。
 - `make test-unit` 包含 `internal/cmd/e2e_test.go`。检查 PNG、JPEG、GIF、WebP、BMP、TIFF、SVG、伪装 SVG、损坏 TIFF、选择性 SHA-256、单份错误 JSON 和压缩失败清理。
+- 动图回归见 `internal/animation`、`internal/cmd/animation_e2e_test.go` 和 `internal/httpapi/animation_test.go`。验证局部帧、透明度、时间轴、损坏帧、资源限制及失败时保留原文件。
 - `internal/barcode/native_test.go` 验证七码制、往返、多码、旋转、反色、EXIF 和协议。`internal/cmd/barcode_e2e_test.go` 测试编译后的程序。普通测试缺 reader 时仅跳过原生项。CI 按[原生验收步骤](build-bins.md#原生测试与-fixture)指定测试 writer，并用 `ITB_REQUIRE_BARCODE_NATIVE=1` 将缺失工具视为失败。
 
 ## MinIO 验证

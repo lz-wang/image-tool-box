@@ -18,6 +18,8 @@ func newCropCommand() *cli.Command {
 		ArgsUsage: "<src> [dst]",
 		Description: `Crop a JPEG, PNG, or WebP image by anchor and by
 percentage of the source dimensions.
+Multi-frame GIF, animated WebP and APNG keep their animation.
+Use .gif, .webp, .png or .apng for animated output.
 
 Width and height accept percentages only, in the range
 (0,100], e.g. 40%.

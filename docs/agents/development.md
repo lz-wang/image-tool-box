@@ -24,7 +24,7 @@
 
 ## 共享实现
 
-- 新增格式编解码集中在 `internal/imageio`。复用 `NormalizeFormat`、`FormatFromPath`、`Save`、`SaveWithFormat`、`Encode`、`Flatten` 和 `ParseHexColor`。
+- 静图编解码集中在 `internal/imageio`。动图使用 `imageio.AnimationFormat` 检测容器，`internal/animation` 负责解码、合成、时间轴、资源检查与写出校验。禁止绕过 `OpenStatic` 的动画保护。复用 `NormalizeFormat`、`FormatFromPath`、`Save`、`SaveWithFormat`、`Encode`、`Flatten` 和 `ParseHexColor`。
 - `compress.DetectFormat(io.ReadSeeker)`：基于文件头，返回小写格式名（`"png"`/`"jpeg"`），用于压缩命令分流。
 - `imageio.DetectFormat(path)`/`FormatFromPath`：返回 `Format` 枚举，供通用编解码使用。改动格式支持时两者都要顾及。
 - inspect 的选择性哈希、压缩报告和 S3 上传快照共用 `internal/filehash` 的单遍多摘要及 `VerifyUnchanged`。不新增哈希命令。

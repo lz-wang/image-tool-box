@@ -2,9 +2,11 @@
 
 [中文](images.md) · [English](images-en.md) · [README](../../README.en.md)
 
+For multi-frame GIF, animated WebP or APNG, see [Animation processing](animation-en.md). A `.png` target keeps the animation. Use `convert --frame 0` for a still.
+
 ## Compress images
 
-Auto-detects the image format (PNG/JPEG) and compresses it, keeping the original file by default:
+Auto-detects the image format (PNG/JPEG or animation) and compresses it, keeping the original file by default:
 
 ```bash
 # Compress a PNG (writes photo_compressed.png)
@@ -45,7 +47,7 @@ untouched and no partial content ever appears at the target path.
 }
 ```
 
-`processor` is fixed at `pngquant+oxipng` (PNG) or `djpeg+cjpeg` (JPEG); the
+For stills, `processor` is `pngquant+oxipng` (PNG) or `djpeg+cjpeg` (JPEG); the
 input/output `sha256` is computed in a single streaming pass by the shared
 `internal/filehash` package, with observable change detection on the input
 side (a source modified mid-read fails with `E_SOURCE_CHANGED`).
@@ -179,7 +181,7 @@ Rotate by any angle: positive angles rotate counter-clockwise, negative angles c
 
 | Option | Default | Description |
 |------|--------|------|
-| `<src>` | (required) | Input image file path (`jpg` / `jpeg` / `png` / `webp` only) |
+| `<src>` | (required) | Input image file path (still or animated) |
 | `[dst]` | `*_rotated.*` | Output path; appends `_rotated` to the original name when omitted |
 | `--angle` | (required) | Rotation angle (degrees): positive = counter-clockwise, negative = clockwise; fractional values allowed, range `(-360, 360)` and must not be `0` |
 
@@ -187,15 +189,15 @@ Rotate by any angle: positive angles rotate counter-clockwise, negative angles c
 
 Rotation semantics:
 
-- Inputs follow the unified transform contract: JPEG/PNG/WebP only, and the JPEG EXIF orientation is normalized before the user rotation is applied
+- Rotate the full animation canvas. Apply JPEG EXIF orientation before rotation
 - Arbitrary angles adjust the output canvas following imaging's rotated bounding-box rules, avoiding cropping the subject at common angles; uncovered areas stay transparent for PNG/WebP and are flattened onto white for JPEG
 - `<dst>` must not resolve to the same file as `<src>` (equivalent paths, hard links, and symlinks are rejected); the HTTP API exposes `rotate` as well
 
 ## Format conversion
 
-Convert between `jpg/jpeg/png/webp`; the output format is determined only by the required `<dst>` extension. Inputs are limited to `jpg/jpeg/png/webp`; the EXIF orientation of **JPEG** inputs is applied to the actual pixels during conversion (orientation metadata embedded in WebP files is not processed), and EXIF/GPS/XMP metadata is not carried over to the output.
+Convert between `jpg/jpeg/png/webp`; the output format is determined only by the required `<dst>` extension. Animations also support `.gif` and `.apng`. The EXIF orientation of **JPEG** inputs is applied to the actual pixels during conversion (orientation metadata embedded in WebP files is not processed), and EXIF/GPS/XMP metadata is not carried over to the output.
 
-**Unified input format and orientation contract** (applies to `convert` / `resize` / `crop` / `rotate` / `watermark`): every transform command strictly accepts `JPEG/PNG/WebP` only (GIF/BMP/TIFF are rejected, so animated GIFs are never silently reduced to their first frame), and the **JPEG EXIF orientation is always baked into the pixels** — planning and resource admission for `resize`/`crop`/`rotate`/`watermark` use the post-rotation logical dimensions, matching the actual output.
+**Input and orientation**. Transforms accept JPEG, PNG and WebP stills, multi-frame GIFs, animated WebP and APNG. JPEG orientation applies before size planning and pixel processing.
 
 ```bash
 # Convert to WebP
@@ -221,8 +223,9 @@ Conversion semantics are fixed per target format:
 
 | Option | Default | Description |
 |------|--------|------|
-| `<src>` | (required) | Input image path (`jpg` / `jpeg` / `png` / `webp` only) |
-| `<dst>` | (required) | Output path; its `.jpg` / `.jpeg` / `.png` / `.webp` extension determines the target format |
+| `<src>` | (required) | Input image path (still or animated) |
+| `--frame` | — | Extract the displayed frame at a zero-based index |
+| `<dst>` | (required) | Output path; its `.jpg` / `.jpeg` / `.png` / `.webp` / `.gif` / `.apng` extension determines the target format |
 | `-q, --quality` | `80` | JPEG/WebP output quality; compression effort in lossless WebP mode; ignored for PNG |
 | `--lossless` | `false` | Use lossless WebP encoding; PNG is always lossless, so this has no extra effect on PNG |
 | `--background` | `#FFFFFF` | Background color for transparent areas when converting to JPEG (must be opaque) |
@@ -231,7 +234,7 @@ Conversion semantics are fixed per target format:
 
 ## Grayscale conversion
 
-`grayscale <src> [dst]` converts JPEG/PNG/WebP to opaque grayscale, applying JPEG EXIF orientation before background compositing, BT.601-style luma calculation and quantization. Dimensions stay unchanged. Output must not alias the input file.
+`grayscale <src> [dst]` converts stills and animations to opaque grayscale, applying JPEG EXIF orientation before background compositing, BT.601-style luma calculation and quantization. Dimensions stay unchanged. Output must not alias the input file.
 
 ```bash
 itb grayscale photo.jpg
@@ -244,7 +247,7 @@ itb grayscale --levels 16 --dither fs resized.png eink.png
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `[dst]` | `<name>_grayscale.png` | Output path; extension determines PNG/JPEG/WebP encoding |
+| `[dst]` | `<name>_grayscale.png` | Output path; extension selects the still or animated format |
 | `--levels` | `256` | `2` / `4` / `16` / `256` gray levels |
 | `--dither` | `none` | `none` / `fs` (serpentine Floyd–Steinberg) / `ordered` (4×4 Bayer); dithering requires fewer than 256 levels |
 | `--background` | `#FFFFFF` | Opaque compositing background for every output format; accepts `#RGB` / `#RRGGBB` / `#RRGGBBAA` |
@@ -258,7 +261,7 @@ On Unix, new outputs use private permissions (0600, further restricted by umask)
 
 Image-transform commands return CLI `E_INVALID_ARGUMENT` for unsupported input/output formats; barcode decoding retains its domain contract `E_FILE_READ` for invalid images. The grayscale HTTP endpoint returns `400 invalid_argument` for an invalid `to` parameter, `415 unsupported_format` for unsupported input media, and `500 internal_error` for server-side output creation, encoding, close or commit failures, without exposing internal paths.
 
-PNG always uses single-channel Gray8: `--levels 16` restricts pixel values to 16 levels, without Gray4 packing. JPEG/WebP do not promise single-channel encoding, and lossy encoding may change quantized values; use PNG or lossless WebP to preserve the exact levels. Output is fully staged in the destination directory before replacement, preserving existing targets on pre-commit failures; Unix rename replacement is atomic, Windows does not guarantee atomicity.
+Static PNG always uses single-channel Gray8: `--levels 16` restricts pixel values to 16 levels, without Gray4 packing. JPEG/WebP do not promise single-channel encoding, and lossy encoding may change quantized values; use PNG or lossless WebP to preserve the exact levels. Output is fully staged in the destination directory before replacement, preserving existing targets on pre-commit failures; Unix rename replacement is atomic, Windows does not guarantee atomicity.
 
 For e-ink photos, try 16 levels + FS; try no dithering for text/comics. Resize before dithering so interpolation does not alter the discrete gray distribution, and check results on the target device. Defaults are 256 levels without dithering. Device profiles, brightness/contrast enhancement and hardware pixel packing are outside this command's scope.
 
@@ -369,7 +372,7 @@ Read-only comparison of two images using objective quality metrics (PSNR / SSIM 
 
 Comparison semantics:
 
-- Supports JPEG / PNG / WebP; JPEG EXIF orientation is normalized, so the comparison targets the actual visual pixels
+- Compare two stills or two animations with identical timelines. JPEG EXIF orientation is normalized, so the comparison targets the actual visual pixels
 - Both images must share identical logical dimensions (`1920×1080` vs `1280×720` fails immediately); there is no implicit resize / crop / pad
 - `<src>` and `<dst>` are both read-only inputs; comparing a file with itself is a valid sanity check (prints `PSNR: +Inf dB`)
 - SSIM requires both sides to be ≥ 11×11; MS-SSIM uses a fixed five-scale definition and requires a short edge ≥ 161 pixels — use `--psnr` or `--ssim` for smaller images
@@ -390,7 +393,7 @@ Read file info, content-recognition results, basic image info, detailed metadata
 
 **Content recognition (since `itb.inspect.v3`)**: the format is recognized from
 the **file content** (magic sniffing plus streamed XML parsing for SVG), never
-from the extension. PNG / JPEG / GIF / WebP / BMP / TIFF / SVG are recognized:
+from the extension. PNG / APNG / JPEG / GIF / WebP / BMP / TIFF / SVG are recognized:
 BMP and TIFF are fully raster-decodable (via `golang.org/x/image`); SVG is
 recognized as an image (`recognized=true`) but is **never raster-decoded**
 (`decode_supported=false`) — that is a capability boundary, not corruption, and
@@ -418,7 +421,7 @@ default and fails under `--strict`.
 # Compute only selected algorithms (repeatable)
 ./itb inspect --hash sha256 --hash crc32 --no-detail --format json photo.jpg
 
-# Check every frame of GIF and animated WebP files before upload
+# Check every frame of GIF, animated WebP and APNG files before upload
 ./itb inspect --strict --full-decode --format json image.png
 ```
 
@@ -434,7 +437,8 @@ default and fails under `--strict`.
 | `--hash` | (all) | Compute only the specified algorithms (repeatable: `sha256` / `sha1` / `md5` / `crc32`); all are computed when omitted |
 | `--no-hash` | `false` | Skip file hash computation (mutually exclusive with `--hash`) |
 | `--strict` | `false` | Return an error immediately if image parsing fails |
-| `--full-decode` | `false` | Decode the entire image. Check every frame of GIF and animated WebP files and report the count on success |
+| `--frames` | `false` | Decode all frames and report their individual timing and layout |
+| `--full-decode` | `false` | Decode the entire image. Check every frame of GIF, animated WebP and APNG files and report the count on success |
 
 </details>
 
@@ -480,13 +484,13 @@ SVG whose document is structurally broken reports `error.structure_invalid`
 (error under `--strict`).
 
 The default check skips pixel decoding and can miss damage in later frames.
-With `--full-decode`, `inspect` decodes every frame of GIF and animated WebP files.
+With `--full-decode`, `inspect` decodes every frame of GIF, animated WebP and APNG files.
 If any frame fails to decode, `--strict` makes the command fail.
 Without `--strict`, the result includes `warnings` and `full_decode_ok=false` and omits the partial count.
 
 | Field | Description |
 |------|------|
 | `full_decode_ok` | Omitted if the decoder did not run. A full decode sets this field to `true` on success or `false` on failure |
-| `frame_count` | Number of frames after a successful full decode of a GIF or animated WebP. Static WebP files omit this field |
-| `animation_known` | Whether `animated` is trustworthy: always `true` for JPEG/PNG/BMP/TIFF; GIF requires `--full-decode`; WebP comes from the VP8X header sniff |
+| `frame_count` | Number of frames after a successful full decode of a GIF, animated WebP or APNG. Static WebP files omit this field |
+| `animation_known` | Check before using `animated`. GIF requires full decoding. WebP uses VP8X. PNG uses the animation control chunk |
 | `animated` | Animation state, meaningful only when `animation_known=true` |

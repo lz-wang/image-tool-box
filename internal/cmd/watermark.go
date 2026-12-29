@@ -18,6 +18,9 @@ func newWatermarkCommand() *cli.Command {
 		ArgsUsage: "<src> [dst]",
 		Description: `Add a text or image watermark to a JPEG, PNG, or
 WebP image.
+Multi-frame GIF, animated WebP and APNG keep their animation.
+Use .gif, .webp, .png or .apng for animated output.
+The watermark image must be a still JPEG, PNG or WebP.
 
 DEFAULTS:
   If [dst] is omitted, writes <name>_watermarked.<ext>.
