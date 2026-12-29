@@ -1,7 +1,9 @@
 package inspect
 
 import (
+	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -10,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/imageio"
 )
 
@@ -100,9 +103,7 @@ func File(path string, opts Options) (*Result, error) {
 					result.Content.MIMEType = spec.MIMEType
 					result.Content.ExtensionMatches = spec.ExtensionMatches(result.File.Ext)
 					result.Content.FullDecodeSupported = spec.FullDecodeSupported
-					if opts.Strict && opts.FullDecode {
-						return nil, fmt.Errorf("APNG full decode unavailable")
-					}
+
 				}
 			}
 			// WebP 动画信息来自 VP8X 头嗅探，无需完整解码即可断言
@@ -117,15 +118,15 @@ func File(path string, opts Options) (*Result, error) {
 	// 阶段 3：可选完整解码：捕获"header 正常但文件后半部分损坏"，
 	// GIF 和动态 WebP 额外解析帧数。已识别但不支持完整解码的格式
 	//（SVG）记录 warning，不报错误。
-	if opts.FullDecode {
+	if opts.FullDecode || opts.Frames {
 		if !result.Content.FullDecodeSupported {
 			if result.Content.Recognized {
 				result.Warnings = append(result.Warnings,
 					fmt.Sprintf("full decode not supported for %s", result.Content.Format))
 			}
 		} else if result.Image != nil {
-			if err := applyFullDecode(path, result.Image); err != nil {
-				if opts.Strict {
+			if err := applyFullDecode(path, result.Image, opts); err != nil {
+				if opts.Strict || errors.Is(err, animation.ErrLimit) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 					return nil, fmt.Errorf("完整解码失败: %w", err)
 				}
 				result.Warnings = append(result.Warnings, fmt.Sprintf("full decode failed: %v", err))

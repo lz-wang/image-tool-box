@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"imagetoolbox/internal/animation"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -70,7 +72,7 @@ func operationErrorStatus(err error) int {
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return http.StatusGatewayTimeout
-	case errors.Is(err, ErrImageTooLarge):
+	case errors.Is(err, ErrImageTooLarge), errors.Is(err, animation.ErrLimit):
 		return http.StatusRequestEntityTooLarge
 	case errors.As(err, &outputErr):
 		return http.StatusInternalServerError

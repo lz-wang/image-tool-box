@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"image"
 	"io"
 
 	"github.com/deepteams/webp"
@@ -46,72 +47,104 @@ func ValidateWebP(r io.Reader) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if err := validateWebPFrame(frame, canvas); err != nil {
+		if _, err := DecodeWebPFrame(frame, canvas); err != nil {
 			return 0, fmt.Errorf("webp: frame %d: %w", i+1, err)
 		}
 	}
 	return d.NumFrames(), nil
 }
 
-func validateWebPFrame(frame *mux.FrameInfo, canvas mux.Features) error {
+// DecodeWebPFrame checks the coded dimensions before decoding the pixel data.
+func DecodeWebPFrame(frame *mux.FrameInfo, canvas mux.Features) (image.Image, error) {
 	if frame.OffsetX+frame.Width > canvas.Width || frame.OffsetY+frame.Height > canvas.Height {
-		return animation.ErrFrameOutOfRect
+		return nil, animation.ErrFrameOutOfRect
 	}
 	// Check the coded dimensions against ANMF before allocating pixels.
 	data := frame.Data
 	if len(data) == 0 {
-		return mux.ErrFrameEmpty
+		return nil, mux.ErrFrameEmpty
 	}
 	if data[0] == 0x2f { // VP8L signature
 		cfg, err := vp8l.DecodeConfig(bytes.NewReader(data))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if cfg.Width != frame.Width || cfg.Height != frame.Height || frame.AlphaData != nil {
-			return mux.ErrInvalidFrame
+			return nil, mux.ErrInvalidFrame
 		}
-		_, err = vp8l.Decode(bytes.NewReader(data))
-		return err
+		return vp8l.Decode(bytes.NewReader(data))
 	}
 	dec := vp8.NewDecoder()
 	dec.Init(bytes.NewReader(data), len(data))
 	header, err := dec.DecodeFrameHeader()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !header.KeyFrame || !header.ShowFrame || header.VersionNumber > 3 {
-		return mux.ErrInvalidFrame
+		return nil, mux.ErrInvalidFrame
 	}
 	if header.Width != frame.Width || header.Height != frame.Height {
-		return mux.ErrInvalidFrame
+		return nil, mux.ErrInvalidFrame
 	}
-	if frame.AlphaData != nil {
-		if err := validateWebPAlpha(frame.AlphaData, frame.Width, frame.Height); err != nil {
-			return fmt.Errorf("alpha: %w", err)
-		}
+	im, err := dec.DecodeFrame()
+	if err != nil {
+		return nil, err
 	}
-	_, err = dec.DecodeFrame()
-	return err
+	if frame.AlphaData == nil {
+		return im, nil
+	}
+	alpha, err := decodeWebPAlpha(frame.AlphaData, frame.Width, frame.Height)
+	if err != nil {
+		return nil, fmt.Errorf("alpha: %w", err)
+	}
+	return &image.NYCbCrA{YCbCr: *im, A: alpha, AStride: frame.Width}, nil
 }
 
-func validateWebPAlpha(data []byte, width, height int) error {
-	if len(data) < 1 {
-		return io.ErrUnexpectedEOF
+func decodeWebPAlpha(data []byte, w, h int) ([]byte, error) {
+	if len(data) < 1 || data[0]&0xc0 != 0 {
+		return nil, mux.ErrInvalidFrame
 	}
+	a := make([]byte, w*h)
 	switch data[0] & 3 {
 	case 0:
-		if len(data)-1 != width*height {
-			return mux.ErrInvalidFrame
+		if len(data)-1 != len(a) {
+			return nil, mux.ErrInvalidFrame
 		}
-		return nil
+		copy(a, data[1:])
 	case 1:
-		// Compressed ALPH omits the VP8L signature and dimensions. Restore
-		// them from the checked VP8 header before decoding the alpha plane.
 		header := [5]byte{0x2f}
-		binary.LittleEndian.PutUint32(header[1:], uint32(width-1)|uint32(height-1)<<14)
-		_, err := vp8l.Decode(io.MultiReader(bytes.NewReader(header[:]), bytes.NewReader(data[1:])))
-		return err
+		binary.LittleEndian.PutUint32(header[1:], uint32(w-1)|uint32(h-1)<<14)
+		im, err := vp8l.Decode(io.MultiReader(bytes.NewReader(header[:]), bytes.NewReader(data[1:])))
+		if err != nil {
+			return nil, err
+		}
+		n, ok := im.(*image.NRGBA)
+		if !ok {
+			return nil, mux.ErrInvalidFrame
+		}
+		for i := range a {
+			a[i] = n.Pix[i*4+1]
+		}
 	default:
-		return mux.ErrInvalidFrame
+		return nil, mux.ErrInvalidFrame
 	}
+	// The first row predicts from the left. The first column uses the row above.
+	filter := data[0] >> 2 & 3
+	if filter != 0 {
+		for i := 1; i < len(a); i++ {
+			switch {
+			case i < w:
+				a[i] += a[i-1]
+			case i%w == 0:
+				a[i] += a[i-w]
+			case filter == 1:
+				a[i] += a[i-1]
+			case filter == 2:
+				a[i] += a[i-w]
+			default:
+				a[i] += byte(max(0, min(255, int(a[i-1])+int(a[i-w])-int(a[i-w-1]))))
+			}
+		}
+	}
+	return a, nil
 }

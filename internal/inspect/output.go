@@ -28,6 +28,12 @@ func PrintTable(w io.Writer, result *Result) error {
 		if result.Image.FrameCount > 0 {
 			fmt.Fprintf(w, "  Frames:      %d\n", result.Image.FrameCount)
 		}
+		if a := result.Image.AnimationInfo; a != nil {
+			fmt.Fprintf(w, "  Duration:    %g ms\n  Plays:       %d (0 = infinite)\n  FPS:         %.3f\n  Variable:    %t\n", a.DurationMS, a.LoopCount, a.AverageFPS, a.VariableFrameRate)
+			for _, f := range a.Frames {
+				fmt.Fprintf(w, "  Frame %d:     %dx%d+%d+%d %g ms %s %s\n", f.Index, f.Width, f.Height, f.X, f.Y, f.DelayMS, f.Blend, f.Disposal)
+			}
+		}
 		if result.Image.FullDecodeOK != nil {
 			fmt.Fprintf(w, "  FullDecode:  %t\n", *result.Image.FullDecodeOK)
 		}
