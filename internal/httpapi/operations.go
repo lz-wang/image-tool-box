@@ -87,7 +87,7 @@ func validateImageSize(width, height int, cfg Config) error {
 	return nil
 }
 
-func compressImage(ctx context.Context, f form, dir string, _ Config) (string, string, int64, error) {
+func compressImage(ctx context.Context, f form, dir string, cfg Config) (string, string, int64, error) {
 	input, err := f.input("quality")
 	if err != nil {
 		return "", "", 0, err
@@ -97,7 +97,7 @@ func compressImage(ctx context.Context, f form, dir string, _ Config) (string, s
 		return "", "", 0, err
 	}
 	output := resultPath(dir, input.Path)
-	result, err := compress.CompressFile(ctx, input.Path, output, compress.FileOptions{Quality: quality})
+	result, err := compress.CompressFile(ctx, input.Path, output, compress.FileOptions{Quality: quality, MaxWorkingBytes: cfg.MaxWorkingBytes})
 	return output, input.OriginalName, result.InputSize, err
 }
 func resizeImage(ctx context.Context, f form, dir string, cfg Config) (string, string, int64, error) {

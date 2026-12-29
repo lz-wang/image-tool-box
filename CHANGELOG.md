@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 新增 `animation` 子命令组和 `convert --frame`。GIF、动态 WebP 和 APNG 支持转换、缩放、裁剪、旋转、灰度、水印、压缩与比较。静图和动画混合比较会失败。
+- `itb.compress.v1` 动画新增 `animation-gif`、`animation-webp`、`animation-apng` 和 `animation-original` 处理器值。最后一项表示重编码未减小体积，保留原始字节。静态 PNG、JPEG 处理器名称和 JSON 字段不变。
+
 - `itb.inspect.v3` 完整解码成功后新增可选的动画时长、播放次数、画布、平均帧率和变帧率信息。`--frames` 另含每帧时长和矩形、混合、处置方式。旧字段及静图输出保持兼容。
 
 - 阻止静图路径截取动态 WebP 或 APNG 的首帧。`inspect` 按内容识别 APNG。CLI 压缩不支持的格式时返回 `E_INVALID_ARGUMENT`。
