@@ -34,10 +34,10 @@ image. Detailed metadata and all hashes are included by
 default; use --no-detail / --hash / --no-hash to trim the
 output.
 
---full-decode decodes the file completely (GIF frame by
-frame), catching files whose header is fine but whose tail
-is corrupted, and reports the frame count and animation
-state. Combine it with --strict as an upload preflight.
+--full-decode checks the entire image. For GIF and animated
+WebP, it decodes every frame and reports the frame count
+only if all frames pass. Use --strict with --full-decode
+to reject damaged images before upload.
 
 EXAMPLES:
   itb inspect photo.jpg
@@ -70,7 +70,7 @@ EXAMPLES:
 			},
 			&cli.BoolFlag{
 				Name:  "full-decode",
-				Usage: "Fully decode the image (GIF frame by frame) to verify the file tail and report the frame count / animation state",
+				Usage: "Decode the entire image and count all frames in GIF and animated WebP files",
 			},
 		},
 		// --hash 与 --no-hash 是互斥的哈希策略

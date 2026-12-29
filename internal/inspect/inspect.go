@@ -93,7 +93,7 @@ func File(path string, opts Options) (*Result, error) {
 	}
 
 	// 阶段 3：可选完整解码：捕获"header 正常但文件后半部分损坏"，
-	// GIF 额外解析帧数与动画状态。已识别但不支持完整解码的格式
+	// GIF 和动态 WebP 额外解析帧数。已识别但不支持完整解码的格式
 	//（SVG）记录 warning，不报错误。
 	if opts.FullDecode {
 		if !result.Content.FullDecodeSupported {

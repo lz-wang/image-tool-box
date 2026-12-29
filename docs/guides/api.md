@@ -28,7 +28,10 @@ Field types are part of the multipart contract. `input` must be a file upload. O
 
 `inspect` never requires a decodable image: with `strict` unset (or `false`) it returns file metadata plus an `error` object for undecodable inputs; with `strict=true` decoding failures return `400`.
 
-`full-decode=true` fully decodes the image (frame-by-frame for GIF, validating the file tail) and extends the JSON (`itb.inspect.v2`) with `full_decode_ok` (omitted when not attempted), `frame_count` (GIF only), `animation_known`, and `animated`. With `strict=true` a full-decode failure returns `400`; otherwise the failure is reported in `warnings` and as `full_decode_ok: false`.
+`full-decode=true` decodes the entire image, including every frame of a GIF or animated WebP.
+The `itb.inspect.v3` response reports `image.frame_count` for these formats only after all frames pass.
+Check `image.animation_known` before using `image.animated`. The response omits `image.full_decode_ok` if the decoder did not run.
+With `strict=true`, a decoding failure returns HTTP 400. Otherwise, a full decode failure produces `warnings` and `image.full_decode_ok=false`.
 
 `width`, `height`, `quality`, `space`, and `font-size` are integers. The watermark `angle` is an integer; the rotate `angle` is a floating-point number. `opacity`, `margin`, and `scale` are floating-point numbers. Boolean fields accept the standard Go boolean forms, including `true`, `false`, `1`, and `0`.
 

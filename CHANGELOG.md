@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- 修复 `inspect --full-decode` 和 HTTP `full-decode=true` 只解码动态 WebP 首帧的问题。现在逐帧检查，任一帧解码失败时沿用严格模式报错、非严格模式返回警告和 `full_decode_ok=false` 的行为。`itb.inspect.v3` 沿用现有可选字段 `image.frame_count`，仅在动态 WebP 完整解码成功后补充帧数。静态 WebP 仍省略该字段。
+
 ## [v0.11.1] - 2026-11-03
 
 本版本修复 macOS（Intel 与 Apple Silicon）PNG 压缩因 pngquant 意外动态链接 Homebrew 库而失败的问题：发布产物现在静态链接全部第三方依赖，并新增发布前的依赖校验与压缩 E2E，防止同类缺陷再次进入发布渠道。`itb.error.v1` schema 形状不变，新增错误码为增量扩展。

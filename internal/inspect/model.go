@@ -17,9 +17,7 @@ type Options struct {
 	NoHash bool
 	Strict bool
 
-	// FullDecode 为 true 时对文件做完整解码（GIF 用 gif.DecodeAll，
-	// 其余格式用 image.Decode），捕获"文件头正常但后半部分损坏"的
-	// 情况，并解析动画/帧数信息。
+	// FullDecode 为 true 时完整解码图片，逐帧检查 GIF 和动态 WebP。
 	FullDecode bool
 
 	// Hashes 是选择性计算的哈希算法集合；nil 且 NoHash=false 表示
@@ -78,13 +76,13 @@ type FileInfo struct {
 }
 
 type ImageInfo struct {
-	Format         string  `json:"format"`
-	Width          int     `json:"width"`
-	Height         int     `json:"height"`
-	AspectRatio    string  `json:"aspect_ratio"`
-	Megapixels     float64 `json:"megapixels"`
-	ColorModel     string  `json:"color_model,omitempty"`
-	HasAlpha       bool    `json:"has_alpha"`
+	Format      string  `json:"format"`
+	Width       int     `json:"width"`
+	Height      int     `json:"height"`
+	AspectRatio string  `json:"aspect_ratio"`
+	Megapixels  float64 `json:"megapixels"`
+	ColorModel  string  `json:"color_model,omitempty"`
+	HasAlpha    bool    `json:"has_alpha"`
 
 	// DecodeConfigOK 表示 header 解码（image.DecodeConfig）成功，
 	// 是 v1 就存在的字段。
@@ -95,8 +93,7 @@ type ImageInfo struct {
 	// 损坏等完整解码失败）。指针 + omitempty 区分"未尝试"与"失败"。
 	FullDecodeOK *bool `json:"full_decode_ok,omitempty"`
 
-	// FrameCount 是完整解码得到的帧数；0 表示未知或非动画格式
-	//（omitempty 省略）。仅 GIF 支持逐帧计数。
+	// FrameCount 是 GIF 和动态 WebP 完整解码成功后的帧数。其他情况省略。
 	FrameCount int `json:"frame_count,omitempty"`
 
 	// AnimationKnown 表示 animated 字段是否可信：

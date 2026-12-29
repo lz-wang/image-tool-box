@@ -64,6 +64,8 @@ Copy the complete `skills/image-tool-box/` directory into the agent's Skill sear
 
 Run `itb compress photo.png` to create `photo_compressed.png` and keep the original.
 
+Before upload, use `itb inspect --strict --full-decode --format json animation.webp` to check every frame of an animated WebP or GIF. The command returns a nonzero exit code if any frame fails to decode.
+
 - [Image processing and inspection](docs/guides/images-en.md)
 - [Barcodes](docs/guides/barcodes-en.md)
 - [HTTP server](docs/guides/server-en.md)
