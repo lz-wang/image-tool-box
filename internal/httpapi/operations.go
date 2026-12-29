@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"imagetoolbox/internal/compress"
 	"imagetoolbox/internal/convert"
@@ -177,8 +178,17 @@ func rotateImage(_ context.Context, f form, dir string, cfg Config) (string, str
 	err = rotate.RotateFile(input.Path, output, opts)
 	return output, name, fileSize(input.Path), err
 }
-func convertImage(_ context.Context, f form, dir string, _ Config) (string, string, int64, error) {
-	input, err := f.input("to", "quality", "lossless", "background")
+func transformFormat(to string) (imageio.Format, error) {
+	switch strings.TrimPrefix(strings.ToLower(strings.TrimSpace(to)), ".") {
+	case "gif":
+		return "gif", nil
+	case "apng":
+		return "apng", nil
+	}
+	return imageio.NormalizeFormat(to)
+}
+func convertImage(ctx context.Context, f form, dir string, cfg Config) (string, string, int64, error) {
+	input, err := f.input("to", "quality", "lossless", "background", "frame")
 	if err != nil {
 		return "", "", 0, err
 	}
@@ -190,14 +200,22 @@ func convertImage(_ context.Context, f form, dir string, _ Config) (string, stri
 	if err != nil {
 		return "", "", 0, err
 	}
-	format, err := imageio.NormalizeFormat(f.values["to"])
+	index, err := f.int("frame")
+	if err != nil {
+		return "", "", 0, err
+	}
+	var frame *int
+	if _, ok := f.values["frame"]; ok {
+		frame = &index
+	}
+	format, err := transformFormat(f.values["to"])
 	if err != nil {
 		return "", "", 0, err
 	}
 	ext := "." + string(format)
 	name := imageio.SuffixedName(input.OriginalName, "_converted", ext)
 	output := filepath.Join(dir, "result"+ext)
-	err = convert.ConvertFile(input.Path, output, convert.Options{Quality: quality, Lossless: lossless, Background: f.values["background"]})
+	err = convert.ConvertFile(input.Path, output, convert.Options{Runtime: animation.Runtime{Context: ctx, MaxWorkingBytes: cfg.MaxWorkingBytes}, Frame: frame, Quality: quality, Lossless: lossless, Background: f.values["background"]})
 	return output, name, fileSize(input.Path), err
 }
 func watermarkImage(_ context.Context, f form, dir string, cfg Config) (string, string, int64, error) {

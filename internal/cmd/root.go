@@ -28,6 +28,7 @@ operate S3-compatible storage, or run the trusted HTTP API.
 Use "itb <command> --help" for exact syntax, defaults,
 constraints, and examples.`,
 		Commands: []*cli.Command{
+			newAnimationCommand(),
 			newCompressCommand(),
 			newResizeCommand(),
 			newCropCommand(),

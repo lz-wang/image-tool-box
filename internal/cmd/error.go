@@ -14,6 +14,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"imagetoolbox/internal/animation"
 	"imagetoolbox/internal/barcode"
 	"imagetoolbox/internal/compress"
 	"imagetoolbox/internal/filehash"
@@ -321,7 +322,7 @@ func classifyError(err error) MachineErrorInfo {
 		return MachineErrorInfo{Code: CodeInternal, Message: err.Error()}
 	}
 	switch {
-	case errors.Is(err, grayscale.ErrInvalidOptions):
+	case errors.Is(err, grayscale.ErrInvalidOptions), errors.Is(err, animation.ErrInvalid), errors.Is(err, animation.ErrLimit):
 		return MachineErrorInfo{Code: CodeInvalidArgument, Message: err.Error()}
 	case errors.Is(err, barcode.ErrInvalidSymbology), errors.Is(err, barcode.ErrInvalidData), errors.Is(err, barcode.ErrInvalidOptions):
 		return MachineErrorInfo{Code: CodeInvalidArgument, Message: err.Error()}
