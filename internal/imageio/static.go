@@ -26,6 +26,13 @@ func OpenStatic(path string) (image.Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("unsupported input image: %w", err)
 	}
+	kind, err := AnimationFormat(path)
+	if err != nil {
+		return nil, err
+	}
+	if kind != "" {
+		return nil, fmt.Errorf("%w: %s requires animation processing", ErrUnsupportedFormat, kind)
+	}
 	img, err := imaging.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open input image: %w", err)

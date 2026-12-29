@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 阻止静图路径截取动态 WebP 或 APNG 的首帧。`inspect` 按内容识别 APNG。CLI 压缩不支持的格式时返回 `E_INVALID_ARGUMENT`。
+
 ## [v0.11.2] - 2026-12-30
 
 ### Fixed

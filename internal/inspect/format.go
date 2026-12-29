@@ -42,6 +42,7 @@ type FormatSpec struct {
 // 并确保对应 decoder 已在上文 blank import 注册。
 var formatRegistry = []FormatSpec{
 	{Name: "png", CanonicalExtension: ".png", MIMEType: "image/png", DecodeSupported: true, FullDecodeSupported: true},
+	{Name: "apng", CanonicalExtension: ".apng", Aliases: []string{".png"}, MIMEType: "image/apng", DecodeSupported: true},
 	{Name: "jpeg", CanonicalExtension: ".jpg", MIMEType: "image/jpeg", DecodeSupported: true, FullDecodeSupported: true, Aliases: []string{".jpeg", ".jpe", ".jfif"}},
 	{Name: "gif", CanonicalExtension: ".gif", MIMEType: "image/gif", DecodeSupported: true, FullDecodeSupported: true},
 	{Name: "webp", CanonicalExtension: ".webp", MIMEType: "image/webp", DecodeSupported: true, FullDecodeSupported: true},
@@ -94,7 +95,7 @@ func (s FormatSpec) ExtensionMatches(ext string) bool {
 }
 
 // staticAnimationFormats 是 header 阶段即可断言非动画的格式
-//（单帧光栅格式）。GIF 需逐帧解码、WebP 需 VP8X 嗅探，不在其列。
+// （单帧光栅格式）。GIF 需逐帧解码、WebP 需 VP8X 嗅探，不在其列。
 var staticAnimationFormats = map[string]bool{
 	"png":  true,
 	"jpeg": true,

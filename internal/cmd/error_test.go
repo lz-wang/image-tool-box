@@ -30,6 +30,7 @@ func TestImageErrorClassificationPrecedence(t *testing.T) {
 		err  error
 		want string
 	}{
+		{"unsupported compression", compress.ErrUnsupportedFormat, CodeInvalidArgument},
 		{"unsupported transform", fmt.Errorf("input: %w", imageio.ErrUnsupportedFormat), CodeInvalidArgument},
 		{"invalid barcode image", fmt.Errorf("%w: %w", barcode.ErrInvalidImage, imageio.ErrUnsupportedFormat), CodeFileRead},
 		{"output storage", &imageio.OutputError{Err: fs.ErrNotExist}, CodeInternal},
@@ -456,10 +457,10 @@ func TestS3DetailFromError(t *testing.T) {
 // 环境故障重试无意义）；普通执行失败保持 E_INTERNAL。
 func TestClassifyNativeCompressorError(t *testing.T) {
 	dependency := &compress.NativeError{
-		Tool: "pngquant",
-		Kind: compress.NativeErrDependency,
+		Tool:   "pngquant",
+		Kind:   compress.NativeErrDependency,
 		Stderr: "dyld[97306]: Library not loaded: /usr/local/opt/little-cms2/lib/liblcms2.2.dylib\n  Reason: image not found",
-		Err:   errors.New("signal: abort trap"),
+		Err:    errors.New("signal: abort trap"),
 	}
 	info := classifyError(fmt.Errorf("compress: %w", dependency))
 	if info.Code != CodeNativeDependency {

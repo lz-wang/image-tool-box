@@ -331,7 +331,7 @@ func classifyError(err error) MachineErrorInfo {
 		return MachineErrorInfo{Code: CodeUnsupportedCapability, Message: err.Error()}
 	case errors.Is(err, barcode.ErrInvalidImage) && !errors.Is(err, fs.ErrNotExist):
 		return MachineErrorInfo{Code: CodeFileRead, Message: err.Error()}
-	case errors.Is(err, imageio.ErrUnsupportedFormat):
+	case errors.Is(err, imageio.ErrUnsupportedFormat), errors.Is(err, compress.ErrUnsupportedFormat):
 		// Keep more specific domain contracts (e.g. barcode invalid-image) above
 		// this shared fallback for transforms that expose the imageio sentinel.
 		return MachineErrorInfo{Code: CodeInvalidArgument, Message: err.Error()}
