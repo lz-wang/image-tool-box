@@ -413,7 +413,7 @@ XML 解析），从不依赖扩展名。支持识别 PNG / JPEG / GIF / WebP / B
 # 只计算指定算法（可重复指定）
 ./itb inspect --hash sha256 --hash crc32 --no-detail --format json photo.jpg
 
-# 完整解码校验（GIF 逐帧），可作为上传前 preflight
+# 上传前完整解码，逐帧检查 GIF 和动态 WebP
 ./itb inspect --strict --full-decode --format json image.png
 ```
 
@@ -429,7 +429,7 @@ XML 解析），从不依赖扩展名。支持识别 PNG / JPEG / GIF / WebP / B
 | `--hash` | (全部) | 只计算指定算法（可重复：`sha256` / `sha1` / `md5` / `crc32`）；未指定时计算全部 |
 | `--no-hash` | `false` | 不计算文件 hash（与 `--hash` 互斥） |
 | `--strict` | `false` | 图像解析失败时直接返回错误 |
-| `--full-decode` | `false` | 完整解码图片（GIF 逐帧），校验文件后半部分并输出帧数/动画状态 |
+| `--full-decode` | `false` | 完整解码图片。逐帧检查 GIF 和动态 WebP，成功后报告帧数 |
 
 </details>
 
@@ -466,13 +466,13 @@ JSON 契约版本为 `itb.inspect.v3`。v3 新增 `content` 内容识别对象�
 检测流程分三个阶段：**内容识别 → 结构校验（`image.DecodeConfig`，SVG 以 XML
 结构校验代替）→ 可选完整解码**。未识别内容保留 v2 行为
 （`error.decode_config_failed`，`--strict` 报错）；已识别为 SVG 但文档结构损坏
-的文件输出 `error.structure_invalid`（`--strict` 报错）。默认（header 解码）只
-读取图片头，无法发现"文件头正常但后半部分损坏"的文件；`--full-decode` 对文件做
-完整解码并补充以下字段：
+的文件输出 `error.structure_invalid`（`--strict` 报错）。
+
+默认检查不解码像素，可能漏掉后续帧的损坏。加上 `--full-decode` 后，`inspect` 逐帧解码 GIF 和动态 WebP。任一帧解码失败时，`--strict` 使命令失败。未启用 `--strict` 时，结果包含 `warnings` 和 `full_decode_ok=false`，不返回部分帧数。
 
 | 字段 | 说明 |
 |------|------|
-| `full_decode_ok` | 三态：省略 = 未尝试；`true` = 完整解码通过；`false` = 文件后半部分损坏 |
-| `frame_count` | GIF 完整解码得到的帧数（其他格式省略） |
+| `full_decode_ok` | 未尝试时省略。完整解码成功为 `true`，失败为 `false` |
+| `frame_count` | GIF 和动态 WebP 完整解码成功后的帧数。静态 WebP 省略此字段 |
 | `animation_known` | `animated` 是否可信：JPEG/PNG/BMP/TIFF 恒为 `true`；GIF 需要 `--full-decode`；WebP 来自 VP8X 头嗅探 |
 | `animated` | 动画状态，仅在 `animation_known=true` 时有意义 |

@@ -418,7 +418,7 @@ default and fails under `--strict`.
 # Compute only selected algorithms (repeatable)
 ./itb inspect --hash sha256 --hash crc32 --no-detail --format json photo.jpg
 
-# Full-decode validation (frame-by-frame for GIF); usable as an upload preflight
+# Check every frame of GIF and animated WebP files before upload
 ./itb inspect --strict --full-decode --format json image.png
 ```
 
@@ -434,7 +434,7 @@ default and fails under `--strict`.
 | `--hash` | (all) | Compute only the specified algorithms (repeatable: `sha256` / `sha1` / `md5` / `crc32`); all are computed when omitted |
 | `--no-hash` | `false` | Skip file hash computation (mutually exclusive with `--hash`) |
 | `--strict` | `false` | Return an error immediately if image parsing fails |
-| `--full-decode` | `false` | Fully decode the image (frame-by-frame for GIF), validating the file tail and reporting frame/animation info |
+| `--full-decode` | `false` | Decode the entire image. Check every frame of GIF and animated WebP files and report the count on success |
 
 </details>
 
@@ -478,13 +478,15 @@ optional full decode**. Unrecognized content keeps the v2 behavior
 (`error.decode_config_failed`, error under `--strict`); content recognized as
 SVG whose document is structurally broken reports `error.structure_invalid`
 (error under `--strict`).
-By default (header decoding) only the image header is read, which cannot detect
-files whose header is fine but whose tail is corrupted; `--full-decode` fully
-decodes the file and adds:
+
+The default check skips pixel decoding and can miss damage in later frames.
+With `--full-decode`, `inspect` decodes every frame of GIF and animated WebP files.
+If any frame fails to decode, `--strict` makes the command fail.
+Without `--strict`, the result includes `warnings` and `full_decode_ok=false` and omits the partial count.
 
 | Field | Description |
 |------|------|
-| `full_decode_ok` | Tri-state: omitted = not attempted; `true` = full decode passed; `false` = corrupted tail |
-| `frame_count` | Frame count from full GIF decode (omitted for other formats) |
+| `full_decode_ok` | Omitted if the decoder did not run. A full decode sets this field to `true` on success or `false` on failure |
+| `frame_count` | Number of frames after a successful full decode of a GIF or animated WebP. Static WebP files omit this field |
 | `animation_known` | Whether `animated` is trustworthy: always `true` for JPEG/PNG/BMP/TIFF; GIF requires `--full-decode`; WebP comes from the VP8X header sniff |
 | `animated` | Animation state, meaningful only when `animation_known=true` |

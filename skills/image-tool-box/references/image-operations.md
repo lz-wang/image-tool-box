@@ -156,7 +156,7 @@ itb inspect --strict --full-decode --format json photo.png
 - `--no-detail` 跳过详细信息，`--no-hash` 跳过哈希。
 - `--hash` 可重复选择 `sha256` / `sha1` / `md5` / `crc32`；默认计算全部，不与 `--no-hash` 同用。单遍读取后检查可观察变化，变化时报 `E_SOURCE_CHANGED`。
 - `--strict` 让解析错误变为命令失败；SVG 会完整校验 XML 结构。
-- `--full-decode` 检查完整图片内容，GIF 逐帧解码，可发现头部正常而尾部损坏的文件。与 `--strict` 组合用于上传前检查。
+- 上传前用 `--strict --full-decode` 逐帧检查 GIF 和动态 WebP。任一帧解码失败时命令失败。全部通过后，`image.frame_count` 给出帧数。旧版 itb 仅解码 WebP 首帧，无法报告动态 WebP 的帧数。
 
 JSON 契约为 `itb.inspect.v3`。`content` 包含 `format`、`canonical_extension`、`mime_type`、`recognized`、`decode_supported`、`full_decode_supported`、`extension_matches`；另有 `decode_config_ok`、`full_decode_ok`、`frame_count`、`animation_known`、`animated`。完整解码状态有成功、失败和未执行三种情形；不要把合法 SVG 的 `decode_supported=false` 当成损坏。
 

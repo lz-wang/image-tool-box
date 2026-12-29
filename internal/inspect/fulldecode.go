@@ -6,6 +6,8 @@ import (
 	"image"
 	"image/gif"
 	"os"
+
+	"imagetoolbox/internal/imageio"
 )
 
 // applyFullDecode 对 info 执行完整解码并回填 FullDecodeOK / FrameCount /
@@ -13,8 +15,7 @@ import (
 //
 //   - GIF：gif.DecodeAll 逐帧解码，FrameCount = len(g.Image)，
 //     FrameCount > 1 → Animated；即使单帧 GIF 也能给出确定结论
-//   - WebP：image.Decode 解码首帧；Animated 已由 VP8X 头嗅探给出，
-//     帧数当前解码器不暴露
+//   - WebP：逐帧解码，动态 WebP 成功后记录帧数
 //   - JPEG/PNG 等静态格式：image.Decode 整图解码，动画状态恒为已知非动画
 //
 // 完整解码失败（文件头正常但后半部分损坏）时 FullDecodeOK 置为
@@ -36,21 +37,21 @@ func applyFullDecode(path string, info *ImageInfo) error {
 		}
 		info.FrameCount = len(g.Image)
 		info.Animated = len(g.Image) > 1
-		info.AnimationKnown = true
 	case "webp":
-		if _, _, err := image.Decode(f); err != nil {
+		count, err := imageio.ValidateWebP(f)
+		if err != nil {
 			return err
 		}
-		// Animated 已由 webpAnimation 嗅探填充；帧数不暴露
-		info.AnimationKnown = true
+		info.FrameCount = count
+		info.Animated = count > 0
 	default:
 		if _, _, err := image.Decode(f); err != nil {
 			return err
 		}
 		info.Animated = false
-		info.AnimationKnown = true
 	}
 
+	info.AnimationKnown = true
 	info.FullDecodeOK = new(true)
 	return nil
 }
