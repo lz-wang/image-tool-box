@@ -56,7 +56,7 @@ After installing, verify with `itb --version` (or `itb version`).
 
 ## Image Toolbox Skill
 
-The repository includes the Chinese-language [`image-tool-box` Skill](skills/image-tool-box/SKILL.md) for agents that support Skills to invoke `itb`. The entry point routes each task to a command; installation, image processing, barcodes, S3, and HTTP API details are loaded from `references/` as needed.
+The Chinese-language [`image-tool-box` Skill](skills/image-tool-box/SKILL.md) helps agents select an `itb` command or HTTP endpoint. Agents load references for installation, still images, [animations](skills/image-tool-box/references/animation.md), [inspection and quality comparison](skills/image-tool-box/references/analysis.md), barcodes, S3, and the HTTP API as needed.
 
 Copy the complete `skills/image-tool-box/` directory into the agent's Skill search directory. Install the executable and Skill separately; the executable is still named `itb`. See the [Skill installation guide](skills/image-tool-box/references/installation.md) for installation and upgrade steps.
 
