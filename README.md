@@ -56,7 +56,7 @@ brew install lz-wang/tap/itb
 
 ## 图片工具箱 Skill
 
-仓库提供中文 [`image-tool-box` Skill](skills/image-tool-box/SKILL.md)，用于让支持 Skill 的代理调用 `itb`。入口按任务选择命令，安装、图片处理、条码、S3 和 HTTP API 的详细用法放在 `references/` 中按需阅读。
+中文 [`image-tool-box` Skill](skills/image-tool-box/SKILL.md) 帮助代理按任务选择 `itb` 命令或 HTTP 接口。代理按需读取安装、静图处理、[动图处理](skills/image-tool-box/references/animation.md)、[图片检查与质量比较](skills/image-tool-box/references/analysis.md)、条码、S3 和 HTTP API 的参考文档。
 
 将完整 `skills/image-tool-box/` 目录复制到代理的 Skill 搜索目录；程序与 Skill 分别安装，可执行程序仍叫 `itb`。安装及升级步骤见 [Skill 安装指引](skills/image-tool-box/references/installation.md)。
 
