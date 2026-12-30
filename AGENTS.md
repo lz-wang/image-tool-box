@@ -39,4 +39,10 @@
 - 功能、命令、选项、参数、示例、环境变量或目录结构变化时，同步更新两份 README 和对应的双语指南。
 - 两种语言的小节和 `<details>` 一一对应，增删或改名同步进行。
 - 只翻译说明文字。保留命令、选项、参数名和代码块。英文表头用 Option / Default / Description。
-- 修改 CLI 行为时核对[中文 Skill](skills/image-tool-box/SKILL.md) 和相关 `references/`。保留 Skill 名 `image-tool-box`、程序名 `itb` 和入库规则。入口只写共用流程与约束，专题用法按需读取。
+
+## Skill 同步
+
+- 新增、修改或移除任何用户可见特性时，必须在同一变更中同步更新[中文 Skill](skills/image-tool-box/SKILL.md)。即使 CLI 参数不变，HTTP API、图像处理、条码、S3、安装方式、默认值、限制或输出契约的变化也适用。
+- `SKILL.md` 只保留任务路由、共用流程和约束。具体用法、示例和验证步骤写入按需读取的[专题参考](skills/image-tool-box/references/)。按影响范围更新对应文件。若界面描述或默认提示受影响，同步更新[界面元数据](skills/image-tool-box/agents/openai.yaml)。
+- 保留 Skill 名 `image-tool-box`、程序名 `itb` 和入库规则。
+- 交付前对照实际行为验证受影响的示例，检查入口链接和专题引用。未同步更新 Skill 的特性变更不得视为完成。
