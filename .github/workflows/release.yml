@@ -397,6 +397,22 @@ jobs:
           mkdir -p dist/itb-${{ matrix.target.name }}
           go build -trimpath -ldflags "-s -w -X main.version=${{ needs.prepare.outputs.tag }}" -o dist/itb-${{ matrix.target.name }}/itb .
 
+      - name: Setup Node for Skill verification
+        if: matrix.target.name == 'linux-amd64'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Verify Skill against the release binary
+        if: matrix.target.name == 'linux-amd64'
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          # Manual reruns of tags before v0.12.1 predate the Skill check.
+          if printf '%s\n' v0.12.1 "$RELEASE_TAG" | sort -V -C; then
+            python3 scripts/verify-skill.py --tag "$RELEASE_TAG" --binary dist/itb-linux-amd64/itb
+          fi
+
       - name: Verify macOS compression end-to-end
         if: runner.os == 'macOS'
         shell: bash

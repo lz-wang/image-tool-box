@@ -1,6 +1,7 @@
 # Go Image Toolbox
 
 [![codecov](https://codecov.io/gh/lz-wang/image-tool-box/graph/badge.svg?token=UW9vZvWwxY)](https://codecov.io/gh/lz-wang/image-tool-box)
+[![skills.sh](https://skills.sh/b/lz-wang/image-tool-box)](https://skills.sh/lz-wang/image-tool-box)
 
 > **中文文档**：[README.md](./README.md)
 
@@ -58,7 +59,15 @@ After installing, verify with `itb --version` (or `itb version`).
 
 The Chinese-language [`image-tool-box` Skill](skills/image-tool-box/SKILL.md) helps agents select an `itb` command or HTTP endpoint. Agents load references for installation, still images, [animations](skills/image-tool-box/references/animation.md), [inspection and quality comparison](skills/image-tool-box/references/analysis.md), barcodes, S3, and the HTTP API as needed.
 
-Copy the complete `skills/image-tool-box/` directory into the agent's Skill search directory. Install the executable and Skill separately; the executable is still named `itb`. See the [Skill installation guide](skills/image-tool-box/references/installation.md) for installation and upgrade steps.
+Install the Skill and `itb` separately. With Node.js and the [Skills CLI](https://github.com/vercel-labs/skills), choose one command to install, check for updates, or update only this Skill.
+
+```sh
+npx skills add lz-wang/image-tool-box --skill image-tool-box
+npx skills check image-tool-box
+npx skills update image-tool-box
+```
+
+For a manual installation, select the required Git tag. Copy the entire `skills/image-tool-box/` directory to the agent’s Skill search directory. See [installation and upgrades](skills/image-tool-box/references/installation.md) and [recent changes](skills/image-tool-box/references/changes.md).
 
 ## Quick start
 

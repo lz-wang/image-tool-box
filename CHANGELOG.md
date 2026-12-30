@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [v0.12.1] - 2026-12-30
+
+### Changed
+
+- 图片工具箱 Skill 增加 Skills CLI 安装、单独更新和固定版本获取说明。补充兼容范围、近期变化及迁移提示。完整流程最低支持 `itb v0.12.0`。本版没有更改 CLI 和 HTTP 接口。
+- 发布前核对 Skill、标签和 Linux amd64 产物的版本，并在隔离目录验证 Skill 发现和安装。
+
 ## [v0.12.0] - 2026-12-30
 
 多帧 GIF、动态 WebP 和 APNG 现在可以保留动画进行转换、缩放、裁剪、旋转、灰度处理和加水印。动图转 `.png` 会生成 APNG。要提取静图，请用 `itb convert --frame 0` 指定首帧，或用 `itb animation extract` 按时间选帧。详见[动图处理指南](https://github.com/lz-wang/image-tool-box/blob/v0.12.0/docs/guides/animation.md)。

@@ -40,6 +40,12 @@
 - 构建和发布通过 `notify.yml` 分别发送一条 Pushover 汇总。汇总包含本次尝试的起止时间、耗时和阶段结果。未分配 Runner 且没有执行步骤就取消的任务仍计入整体耗时，但不计入 Runner 累计用时和最慢任务。Build 还汇总缓存命中次数。只有上传成功才附 Codecov 链接。缺任一通知凭据时跳过。
 - 手动发布按标签检出并锁定提交。测试、构建和发布使用同一 SHA。发布前复核标签指向。为兼容旧标签，发布继续使用旧版 Makefile 已支持的目标以及原有平台命令。
 
+## Skill 验证
+
+修改 `skills/` 后执行 `python3 scripts/verify-skill.py`。需要 Python 3.10+、Node.js 24 和 npm。脚本用 `npx` 获取固定版本 `skills@1.13.1`，禁用安装遥测。它在临时工作目录和独立用户目录中验证本地候选版本的发现、Codex 安装、文件内容和相对链接。独立的 Skill 工作流也覆盖仅修改 Skill 文档的提交。
+
+从 v0.12.1 起，Release 在 Linux amd64 打包前追加参数 `--tag "$RELEASE_TAG" --binary dist/itb-linux-amd64/itb`。脚本核对标签、最新变更日志、Skill 和实际程序版本，并检查只读图片识别结果。更新最低版本时，单独验证该版本的示例。发布后另用 README 的命令核对远端分发，不以本地检出结果代替。
+
 ## 发布
 
 - 发布前运行 `make check`、`make test` 和 `git diff --check`。确认 `HOMEBREW_TAP_TOKEN` 对 `lz-wang/homebrew-tap` 有 Contents 读写权限。WebDAV 凭据和可选 Pushover 通知使用 Actions Secrets，禁止写入仓库。
