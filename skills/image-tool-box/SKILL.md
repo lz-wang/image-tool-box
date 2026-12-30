@@ -1,9 +1,17 @@
 ---
 name: image-tool-box
 description: 用 Image Tool Box（itb）处理静图和动图（GIF、动态 WebP、APNG）。适用于压缩、缩放、裁剪、旋转、转码、墨水屏灰度与抖动、水印、抽帧、合成和时间轴编辑，以及检查元数据和哈希、比较画质、生成或识别二维码与条码。也用于安装 itb、编写 itb 批处理脚本、操作 S3 兼容存储或接入 itb HTTP API。
+metadata:
+  repository: "https://github.com/lz-wang/image-tool-box"
+  skill-path: "skills/image-tool-box"
+  version: "0.12.1"
+  cli: "itb"
+  min-cli-version: "0.12.0"
 ---
 
 # 图片工具箱
+
+本 Skill 随[官方项目](https://github.com/lz-wang/image-tool-box)发行。完整流程支持最低版本 `itb v0.12.0`。使用其他版本或迁移旧命令前，先读[近期变化](references/changes.md)。检查更新不代表用户已授权安装或覆盖文件。
 
 ## 选择工具与参考
 

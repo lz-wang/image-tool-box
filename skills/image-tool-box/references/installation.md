@@ -62,7 +62,23 @@ make build
 
 `make build` 只编译 Go 主程序，不下载或构建原生工具。新检出仓库可能没有平台二进制。此时仍可使用动图处理、条码生成等纯 Go 功能。静态 PNG/JPEG 压缩和条码解码需要按仓库的 `docs/agents/build-bins.md` 补齐对应平台工具后重新构建。一般图片用户优先使用正式发行包。
 
-## 安装本 Skill
+## 安装与更新本 Skill
+
+使用 [Skills CLI](https://github.com/vercel-labs/skills) 时，在需要 Skill 的项目目录中按需执行一条命令。三行依次用于首次安装、检查可用更新和仅更新本 Skill。运行前确认 Node.js 和 `npx` 可用。
+
+```sh
+npx skills add lz-wang/image-tool-box --skill image-tool-box
+npx skills check image-tool-box
+npx skills update image-tool-box
+```
+
+首次使用或遇到命令不兼容时先检查本地版本。日常处理不查询远端。只有用户要求检查更新、询问新能力或本地帮助不足以判断兼容性时，才查[发行记录](https://github.com/lz-wang/image-tool-box/releases)。
+
+更新前确认用户授权、安装渠道和项目或全局范围。检查本地改动，先备份旧版和定制文件。符号链接先确认源目录。按原渠道更新 CLI 和 Skill。不要把手动复制的目录直接交给 Skills CLI 覆盖。完成后重新加载代理，核对 `SKILL.md` 的版本、[近期变化](changes.md)和 `itb version`，再用 `itb inspect --help` 核对选项。
+
+### 手动获取或固定版本
+
+从[官方仓库](https://github.com/lz-wang/image-tool-box)下载源码。需要固定版本时，在 Tags 中选择对应的 `vX.Y.Z` 标签，下载并解压源码包。不要使用只含程序和许可文件的平台包来安装 Skill。
 
 Skill 文件与 `itb` 程序分别安装。将本仓库的完整 `skills/image-tool-box/` 目录复制到目标代理配置的 Skill 搜索目录，保留 `SKILL.md`、`agents/` 和 `references/` 的相对位置。
 

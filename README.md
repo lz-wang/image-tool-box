@@ -1,6 +1,7 @@
 # GO 图像工具箱
 
 [![codecov](https://codecov.io/gh/lz-wang/image-tool-box/graph/badge.svg?token=UW9vZvWwxY)](https://codecov.io/gh/lz-wang/image-tool-box)
+[![skills.sh](https://skills.sh/b/lz-wang/image-tool-box)](https://skills.sh/lz-wang/image-tool-box)
 
 > **English**: [README.en.md](./README.en.md)
 
@@ -58,7 +59,15 @@ brew install lz-wang/tap/itb
 
 中文 [`image-tool-box` Skill](skills/image-tool-box/SKILL.md) 帮助代理按任务选择 `itb` 命令或 HTTP 接口。代理按需读取安装、静图处理、[动图处理](skills/image-tool-box/references/animation.md)、[图片检查与质量比较](skills/image-tool-box/references/analysis.md)、条码、S3 和 HTTP API 的参考文档。
 
-将完整 `skills/image-tool-box/` 目录复制到代理的 Skill 搜索目录；程序与 Skill 分别安装，可执行程序仍叫 `itb`。安装及升级步骤见 [Skill 安装指引](skills/image-tool-box/references/installation.md)。
+Skill 和 `itb` 分别安装。使用 Node.js 和 [Skills CLI](https://github.com/vercel-labs/skills) 时，按需执行下列命令之一。三行依次用于安装、检查更新和仅更新本 Skill。
+
+```sh
+npx skills add lz-wang/image-tool-box --skill image-tool-box
+npx skills check image-tool-box
+npx skills update image-tool-box
+```
+
+手动安装或固定版本时，从对应 Git 标签复制完整的 `skills/image-tool-box/` 目录到代理的 Skill 搜索目录。详见[安装与升级](skills/image-tool-box/references/installation.md)和[近期变化](skills/image-tool-box/references/changes.md)。
 
 ## 快速使用
 
