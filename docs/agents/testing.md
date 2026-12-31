@@ -4,7 +4,8 @@
 
 - 用 `make help` 查看命令。用 `make setup` 或 `make ci-install` 按现有 go.mod 和 go.sum 准备依赖。
 - `make ci` 顺序执行依赖准备、静态检查、不含 MinIO 的测试和本地构建。它不会构建原生工具。用 `make version` 查看默认注入版本。
-- `make coverage` 对 test-unit 的范围生成非空 `coverage.out`。Build 使用这一轮测试，不重复运行 test-unit。用 `make test-race` 单独运行指定包的竞态测试。
+- `make coverage` 对 test-unit 的范围生成非空 `coverage.out`。Build 使用这一轮测试，不重复运行 test-unit。用 `make test-race` 单独运行指定包的竞态测试。所有 Go 测试目标均使用 `-count=1` 禁用测试结果缓存。
+- 用 `python3 -B -m unittest discover -s .github/scripts` 离线验证归档和发布脚本。
 
 - `make fmt` 用 gofmt 改写全部 Go 文件。
 - 只读检查格式用 `make fmt-check`。
@@ -38,7 +39,7 @@
 
 - 主分支推送和主分支手动构建通过临时制品传递覆盖率。只有 Codecov 上传任务使用 OIDC。报告生成失败会阻断构建，传输失败不阻断。PR 执行相同测试，不上传覆盖率或 WebDAV 归档，也不发送通知。
 - 构建和发布通过 `notify.yml` 分别发送一条 Pushover 汇总。汇总包含本次尝试的起止时间、耗时和阶段结果。未分配 Runner 且没有执行步骤就取消的任务仍计入整体耗时，但不计入 Runner 累计用时和最慢任务。Build 还汇总缓存命中次数。只有上传成功才附 Codecov 链接。缺任一通知凭据时跳过。
-- 手动发布按标签检出并锁定提交。测试、构建和发布使用同一 SHA。发布前复核标签指向。为兼容旧标签，发布继续使用旧版 Makefile 已支持的目标以及原有平台命令。
+- 手动发布按标签检出并锁定提交。测试、构建和发布使用同一 SHA。发布前复核标签指向。Linux 使用 `make bins` 和 `make verify-bins`。Unix 优先使用 Makefile 的 MinIO 测试、原生测试和带版本号的构建目标。旧标签缺少相应目标或输出路径参数时，工作流继续运行原有 Go 命令。Windows 保留 PowerShell 和 Go 命令。
 
 ## Skill 验证
 
@@ -49,7 +50,9 @@
 ## 发布
 
 - 发布前运行 `make check`、`make test` 和 `git diff --check`。确认 `HOMEBREW_TAP_TOKEN` 对 `lz-wang/homebrew-tap` 有 Contents 读写权限。WebDAV 凭据和可选 Pushover 通知使用 Actions Secrets，禁止写入仓库。
-- `build-binaries.yml` 与 `release.yml` 按[原生构建指南](build-bins.md)从源码构建工具并注入 bins。macOS、Linux、Windows 各构建 amd64 和 arm64。前两者使用 tar.gz，Windows 使用 zip。每个发行包只含对应平台的 itb 程序。
-- 发布使用 `vX.Y.Z` 附注标签。工作流先运行 `make check`、`make test-unit`，再运行两层 MinIO 测试。构建后上传归档和校验和到 WebDAV 的 `/Shares/github/<owner>/<repo>/<version>/`。
-- 创建 GitHub Release 后，Ubuntu 上的 Homebrew 任务检查发布标签是否仍对应最新版本。若匹配，任务读取 macOS 和 Linux 各两个架构的 SHA-256 校验和并生成 `Formula/itb.rb`。仅在配方有变更时提交并推送到 `lz-wang/homebrew-tap`。发布任务不运行 `brew` 命令。
+- `build-binaries.yml` 与 `release.yml` 按[原生构建指南](build-bins.md)从源码构建工具并注入 bins。macOS、Linux、Windows 各构建 amd64 和 arm64。前两者使用 tar.gz，Windows 使用 zip。每个发行包包含对应平台的 itb 程序、LICENSE 和 LICENSE-THIRD-PARTY.md。每个平台都解压实际发行包，逐项比对文件并运行 `itb version`。
+- 发布使用 `vX.Y.Z` 附注标签。工作流先运行 `make check`、`make test-unit`，再运行两层 MinIO 测试。手动发布旧标签时，发布和归档脚本取自工作流的提交。
+- 发布前用 [release_assets.py](../../.github/scripts/release_assets.py) 检查六个发行包和六个同名 `.sha256` 文件。缺少文件、多出文件、文件名或摘要不符时停止发布。重试时先下载现有附件。仅补传缺失文件，同名文件内容不符时停止。上传后再次下载并核对摘要。
+- GitHub Release 验证通过后，工作流尝试将这 12 个文件归档到 WebDAV 的 `/Shares/github/<owner>/<repo>/<version>/`。归档失败不阻断 Homebrew 更新。
+- 创建 GitHub Release 后，Ubuntu 上的 Homebrew 任务检查发布标签是否仍对应最新版本。若标签不是最新版本，或现有配方的版本更高，工作流跳过更新。此时通知将 Homebrew 标为 `SKIPPED`，不影响发布成功状态。更新前，任务下载 macOS 和 Linux 各两个架构的发行包。核对实际 SHA-256 与对应校验文件后，任务生成 `Formula/itb.rb`。仅在配方有变更时提交并推送到 `lz-wang/homebrew-tap`。发布任务不运行 `brew` 命令。
 - 推送附注标签后，核对 GitHub Release 的六份归档及六份 `.sha256`，并核对 Homebrew 配方。
