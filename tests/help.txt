@@ -1,0 +1,841 @@
+Image Tool Box
+
+Usage: itb [OPTIONS] <COMMAND>
+
+Commands:
+  s3         S3 对象存储，默认拒绝覆盖
+  serve      启动 HTTP v1 服务，默认要求 ITB_API_TOKEN
+  inspect    按内容识别图片，报告尺寸、动画时间轴和摘要
+  anim       编辑 GIF、动画 WebP 和 APNG。仅 frame 和 split 提取静图
+  barcode    生成或读取条码，返回条码的四个角点
+  compare    比较同尺寸静图或同时间轴动画的画质
+  compress   压缩 JPEG、PNG 或动画，默认 <name>_compressed.<ext>
+  resize     调整尺寸，默认 <name>_resized.<ext>
+  crop       按锚点裁剪，默认 <name>_cropped.<ext>
+  rotate     旋转图片，默认 <name>_rotated.<ext>
+  convert    按 -o 的扩展名转码，必须指定目标
+  grayscale  转为灰度，默认 <name>_grayscale.png
+  watermark  文字或图片水印，默认 <name>_watermarked.<ext>
+
+Options:
+      --json           输出单个 JSON 对象，错误也写入 stdout
+      --quiet          不显示进度和普通成功消息
+      --verbose        在 stderr 显示诊断信息
+      --no-progress    关闭终端进度
+      --color <color>  终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help           Print help
+  -V, --version        Print version
+按内容识别图片，报告尺寸、动画时间轴和摘要
+
+Usage: itb inspect [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  输入文件路径
+
+Options:
+      --frames         完整解码，列出动画每帧的位置、时长和处置方式
+      --plain          只输出 SHA-256
+      --json           输出单个 JSON 对象，错误也写入 stdout
+      --strict         无法识别或解码时返回失败
+      --full-decode    完整解码并报告检查结果
+      --quiet          不显示进度和普通成功消息
+      --no-detail      省略详细文件头
+      --verbose        在 stderr 显示诊断信息
+      --no-hash        不计算文件摘要
+      --no-progress    关闭终端进度
+      --color <color>  终端颜色 [default: auto] [possible values: auto, always, never]
+      --hash <hash>    可重复，默认计算四种摘要 [possible values: sha256, sha1, md5, crc32]
+  -h, --help           Print help
+
+示例  itb inspect a.jpg --hash sha256 --json
+比较同尺寸静图或同时间轴动画的画质
+
+Usage: itb compare [OPTIONS] <LEFT> <RIGHT>
+
+Arguments:
+  <LEFT>   参考图路径
+  <RIGHT>  待比较图路径
+
+Options:
+      --metrics <metrics>  逗号分隔，默认 psnr,ms-ssim。SSIM 短边 ≥11，MS-SSIM 短边 ≥161 [possible values: psnr,
+                           ssim, ms-ssim]
+      --json               输出单个 JSON 对象，错误也写入 stdout
+      --quiet              不显示进度和普通成功消息
+      --verbose            在 stderr 显示诊断信息
+      --no-progress        关闭终端进度
+      --color <color>      终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help               Print help
+
+示例  itb compare a.png b.png --metrics psnr,ssim
+压缩 JPEG、PNG 或动画，默认 <name>_compressed.<ext>
+
+Usage: itb compress [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  输入文件路径
+
+Options:
+  -o, --output <FILE>          目标文件，默认拒绝覆盖
+      --if-exists <if-exists>  默认 fail，replace 允许替换其他可写普通文件 [possible values: fail, replace]
+      --json                   输出单个 JSON 对象，错误也写入 stdout
+  -q, --quality <quality>      编码质量 1–100，PNG 压缩时为最低质量 [default: 80]
+      --in-place               替换输入。重新编码会移除元数据
+      --quiet                  不显示进度和普通成功消息
+      --verbose                在 stderr 显示诊断信息
+      --no-progress            关闭终端进度
+      --color <color>          终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help                   Print help
+
+示例  itb compress a.png -q 80 -o small.png
+静态输出移除元数据。历史 Go WebP 文件须先核对来源和像素。
+调整尺寸，默认 <name>_resized.<ext>
+
+Usage: itb resize [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  输入文件路径
+
+Options:
+  -o, --output <FILE>          目标文件，默认拒绝覆盖
+      --if-exists <if-exists>  默认 fail，replace 允许替换其他可写普通文件 [possible values: fail, replace]
+      --json                   输出单个 JSON 对象，错误也写入 stdout
+      --size <size>            目标尺寸，如 1200x630
+      --quiet                  不显示进度和普通成功消息
+      --width <width>          目标宽度（像素）
+      --height <height>        目标高度（像素）
+      --verbose                在 stderr 显示诊断信息
+      --no-progress            关闭终端进度
+      --scale <scale>          缩放百分比，如 50%
+      --color <color>          终端颜色 [default: auto] [possible values: auto, always, never]
+      --fit <fit>              双边缩放策略 [default: fit] [possible values: fit, fill, stretch]
+      --anchor <anchor>        锚点 [default: center] [possible values: center, left, right, top,
+                               bottom, top-left, top-right, bottom-left, bottom-right]
+      --filter <filter>        重采样滤镜 [default: lanczos] [possible values: nearest, linear, mitchell,
+                               catmullrom, lanczos]
+  -h, --help                   Print help
+
+示例  itb resize a.jpg --size 1200x630 --fit fill --anchor top -o cover.jpg
+静态输出移除元数据。历史 Go WebP 文件须先核对来源和像素。
+按锚点裁剪，默认 <name>_cropped.<ext>
+
+Usage: itb crop [OPTIONS] --anchor <anchor> <FILE>
+
+Arguments:
+  <FILE>  输入文件路径
+
+Options:
+  -o, --output <FILE>          目标文件，默认拒绝覆盖
+      --if-exists <if-exists>  默认 fail，replace 允许替换其他可写普通文件 [possible values: fail, replace]
+      --anchor <anchor>        锚点 [possible values: center, left, right, top, bottom, top-left,
+                               top-right, bottom-left, bottom-right]
+      --json                   输出单个 JSON 对象，错误也写入 stdout
+      --quiet                  不显示进度和普通成功消息
+      --width <width>          保留宽度百分比，如 40%
+      --height <height>        保留高度百分比，如 60%
+      --verbose                在 stderr 显示诊断信息
+      --no-progress            关闭终端进度
+      --color <color>          终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help                   Print help
+
+示例  itb crop a.png --width 40% --anchor right -o part.png
+静态输出移除元数据。历史 Go WebP 文件须先核对来源和像素。
+旋转图片，默认 <name>_rotated.<ext>
+
+Usage: itb rotate [OPTIONS] --angle <angle> <FILE>
+
+Arguments:
+  <FILE>  输入文件路径
+
+Options:
+  -o, --output <FILE>          目标文件，默认拒绝覆盖
+      --if-exists <if-exists>  默认 fail，replace 允许替换其他可写普通文件 [possible values: fail, replace]
+      --angle <angle>          角度范围 (-360, 360)，正数逆时针，负数顺时针，不可为 0
+      --json                   输出单个 JSON 对象，错误也写入 stdout
+      --quiet                  不显示进度和普通成功消息
+      --verbose                在 stderr 显示诊断信息
+      --no-progress            关闭终端进度
+      --color <color>          终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help                   Print help
+
+示例  itb rotate a.png --angle -90 -o right.png
+静态输出移除元数据。历史 Go WebP 文件须先核对来源和像素。
+按 -o 的扩展名转码，必须指定目标
+
+Usage: itb convert [OPTIONS] --output <FILE> <FILE>
+
+Arguments:
+  <FILE>  输入文件路径
+
+Options:
+  -o, --output <FILE>            目标文件，默认拒绝覆盖
+      --if-exists <if-exists>    默认 fail，replace 允许替换其他可写普通文件 [possible values: fail, replace]
+      --json                     输出单个 JSON 对象，错误也写入 stdout
+  -q, --quality <quality>        编码质量 1–100，PNG 压缩时为最低质量 [default: 80]
+      --lossless                 无损 WebP，PNG 始终无损
+      --quiet                    不显示进度和普通成功消息
+      --effort <effort>          无损 WebP 编码工作量 1–100，默认 80
+      --verbose                  在 stderr 显示诊断信息
+      --legacy-compatible        写出兼容旧 Go 读端的 WebP，可能显著增大体积
+      --no-progress              关闭终端进度
+      --background <background>  灰度或 JPEG 铺底色，必须不透明 [default: #fff]
+      --color <color>            终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help                     Print help
+
+示例  itb convert a.png -o a.webp --lossless --effort 80
+静态输出移除元数据。历史 Go WebP 文件须先核对来源和像素。
+转为灰度，默认 <name>_grayscale.png
+
+Usage: itb grayscale [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  输入文件路径
+
+Options:
+  -o, --output <FILE>            目标文件，默认拒绝覆盖
+      --if-exists <if-exists>    默认 fail，replace 允许替换其他可写普通文件 [possible values: fail, replace]
+      --json                     输出单个 JSON 对象，错误也写入 stdout
+      --levels <levels>          灰阶数 2/4/16/256 [default: 256]
+      --dither <dither>          低灰阶抖动 [default: none] [possible values: none, fs, ordered]
+      --quiet                    不显示进度和普通成功消息
+  -q, --quality <quality>        编码质量 1–100，PNG 压缩时为最低质量 [default: 90]
+      --verbose                  在 stderr 显示诊断信息
+      --lossless                 无损 WebP，PNG 始终无损
+      --no-progress              关闭终端进度
+      --color <color>            终端颜色 [default: auto] [possible values: auto, always, never]
+      --effort <effort>          无损 WebP 编码工作量 1–100，默认 80
+      --legacy-compatible        写出兼容旧 Go 读端的 WebP，可能显著增大体积
+      --background <background>  灰度或 JPEG 铺底色，必须不透明 [default: #fff]
+  -h, --help                     Print help
+
+示例  itb grayscale a.png --levels 4 --dither ordered -o ink.png
+静态输出移除元数据。历史 Go WebP 文件须先核对来源和像素。
+文字或图片水印，默认 <name>_watermarked.<ext>
+
+Usage: itb watermark [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  输入文件路径
+
+Options:
+  -o, --output <FILE>            目标文件，默认拒绝覆盖
+      --if-exists <if-exists>    默认 fail，replace 允许替换其他可写普通文件 [possible values: fail, replace]
+      --json                     输出单个 JSON 对象，错误也写入 stdout
+  -t, --text <text>              文字水印
+      --image <image>            静态图片水印
+      --quiet                    不显示进度和普通成功消息
+      --text-color <text-color>  文字颜色 #RGB、#RRGGBB 或 #RRGGBBAA
+      --verbose                  在 stderr 显示诊断信息
+      --font <font>              显式 TTF、OTF 或 TTC 字体
+      --no-progress              关闭终端进度
+      --color <color>            终端颜色 [default: auto] [possible values: auto, always, never]
+      --font-size <font-size>    字号（像素），0 表示自动
+  -m, --mode <mode>              定位或平铺文字 [default: position] [possible values: position, repeat]
+      --position <position>      定位模式的水印位置 [default: bottom-right] [possible values: bottom-right,
+                                 bottom-left, top-left, top-right, center]
+      --opacity <opacity>        不透明度，范围 0–1 [default: 0.5]
+      --margin <margin>          边距占底图短边的比例 [default: 0.04]
+      --scale <scale>            图片水印与底图短边的比例，默认 0.2
+      --angle <angle>            平铺角度，默认 30 度
+      --space <space>            平铺间距，0 表示自动
+  -h, --help                     Print help
+
+示例  itb watermark a.png --text Demo --text-color '#fff' -o marked.png
+静态输出移除元数据。历史 Go WebP 文件须先核对来源和像素。
+编辑 GIF、动画 WebP 和 APNG。仅 frame 和 split 提取静图
+
+Usage: itb anim [OPTIONS] <COMMAND>
+
+Commands:
+  frame    按序号或单轮时间提取一帧静图
+  split    将完整画面写入新目录
+  create   按文件名排序，合成至少两张同尺寸静图
+  speed    按倍数改变速度
+  loop     设置播放次数
+  trim     按时间区间裁切，保留动画容器
+  reverse  倒转画面和对应的帧时长
+
+Options:
+      --json           输出单个 JSON 对象，错误也写入 stdout
+      --quiet          不显示进度和普通成功消息
+      --verbose        在 stderr 显示诊断信息
+      --no-progress    关闭终端进度
+      --color <color>  终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help           Print help
+按序号或单轮时间提取一帧静图
+
+Usage: itb anim frame [OPTIONS] --output <FILE> <FILE>
+
+Arguments:
+  <FILE>  输入文件路径
+
+Options:
+  -o, --output <FILE>            目标文件，默认拒绝覆盖
+      --if-exists <if-exists>    默认 fail，replace 允许替换其他可写普通文件 [possible values: fail, replace]
+      --json                     输出单个 JSON 对象，错误也写入 stdout
+  -q, --quality <quality>        编码质量 1–100，PNG 压缩时为最低质量 [default: 80]
+      --lossless                 无损 WebP，PNG 始终无损
+      --quiet                    不显示进度和普通成功消息
+      --effort <effort>          无损 WebP 编码工作量 1–100，默认 80
+      --verbose                  在 stderr 显示诊断信息
+      --legacy-compatible        写出兼容旧 Go 读端的 WebP，可能显著增大体积
+      --no-progress              关闭终端进度
+      --background <background>  灰度或 JPEG 铺底色，必须不透明 [default: #fff]
+      --color <color>            终端颜色 [default: auto] [possible values: auto, always, never]
+      --index <index>            从 0 开始的帧序号
+      --at <at>                  单轮时间，如 1.5s，含起点不含终点
+  -h, --help                     Print help
+
+示例  itb anim frame a.webp --at 150ms -o still.png
+静态输出移除元数据。历史 Go WebP 文件须先核对来源和像素。
+将完整画面写入新目录
+
+Usage: itb anim split [OPTIONS] --output <output> <FILE>
+
+Arguments:
+  <FILE>  输入文件路径
+
+Options:
+  -o, --output <output>  新目录，按 frame-000000.png 编号
+      --json             输出单个 JSON 对象，错误也写入 stdout
+      --quiet            不显示进度和普通成功消息
+      --verbose          在 stderr 显示诊断信息
+      --no-progress      关闭终端进度
+      --color <color>    终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help             Print help
+
+示例  itb anim split a.gif -o frames/
+按文件名排序，合成至少两张同尺寸静图
+
+Usage: itb anim create [OPTIONS] --output <FILE> <FILE>
+
+Arguments:
+  <FILE>  包含 JPEG、PNG 或 WebP 的目录
+
+Options:
+  -o, --output <FILE>          目标文件，默认拒绝覆盖
+      --if-exists <if-exists>  默认 fail，replace 允许替换其他可写普通文件 [possible values: fail, replace]
+      --fps <fps>              每秒帧数，大于 0 且不超过 1000 [default: 10]
+      --json                   输出单个 JSON 对象，错误也写入 stdout
+      --plays <plays>          播放总次数，0 表示无限 [default: 0]
+      --quiet                  不显示进度和普通成功消息
+      --verbose                在 stderr 显示诊断信息
+      --no-progress            关闭终端进度
+      --color <color>          终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help                   Print help
+
+示例  itb anim create frames/ --fps 12 --plays 0 -o a.webp
+静态输出移除元数据。历史 Go WebP 文件须先核对来源和像素。
+按倍数改变速度
+
+Usage: itb anim speed [OPTIONS] --output <FILE> --factor <factor> <FILE>
+
+Arguments:
+  <FILE>  输入文件路径
+
+Options:
+  -o, --output <FILE>          目标文件，默认拒绝覆盖
+      --if-exists <if-exists>  默认 fail，replace 允许替换其他可写普通文件 [possible values: fail, replace]
+      --factor <factor>        正数，2 表示两倍速
+      --json                   输出单个 JSON 对象，错误也写入 stdout
+      --quiet                  不显示进度和普通成功消息
+      --verbose                在 stderr 显示诊断信息
+      --no-progress            关闭终端进度
+      --color <color>          终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help                   Print help
+
+示例  itb anim speed a.gif --factor 2 -o fast.gif
+静态输出移除元数据。历史 Go WebP 文件须先核对来源和像素。
+设置播放次数
+
+Usage: itb anim loop [OPTIONS] --output <FILE> --plays <plays> <FILE>
+
+Arguments:
+  <FILE>  输入文件路径
+
+Options:
+  -o, --output <FILE>          目标文件，默认拒绝覆盖
+      --if-exists <if-exists>  默认 fail，replace 允许替换其他可写普通文件 [possible values: fail, replace]
+      --json                   输出单个 JSON 对象，错误也写入 stdout
+      --plays <plays>          播放总次数，0 表示无限
+      --quiet                  不显示进度和普通成功消息
+      --verbose                在 stderr 显示诊断信息
+      --no-progress            关闭终端进度
+      --color <color>          终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help                   Print help
+
+示例  itb anim loop a.gif --plays 3 -o repeat.gif
+静态输出移除元数据。历史 Go WebP 文件须先核对来源和像素。
+按时间区间裁切，保留动画容器
+
+Usage: itb anim trim [OPTIONS] --output <FILE> --duration <duration> <FILE>
+
+Arguments:
+  <FILE>  输入文件路径
+
+Options:
+  -o, --output <FILE>          目标文件，默认拒绝覆盖
+      --if-exists <if-exists>  默认 fail，replace 允许替换其他可写普通文件 [possible values: fail, replace]
+      --json                   输出单个 JSON 对象，错误也写入 stdout
+      --start <start>          起点，含该时刻 [default: 0s]
+      --duration <duration>    正时长，如 1s500ms
+      --quiet                  不显示进度和普通成功消息
+      --verbose                在 stderr 显示诊断信息
+      --no-progress            关闭终端进度
+      --color <color>          终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help                   Print help
+
+示例  itb anim trim a.gif --start 1s --duration 2s -o clip.gif
+静态输出移除元数据。历史 Go WebP 文件须先核对来源和像素。
+倒转画面和对应的帧时长
+
+Usage: itb anim reverse [OPTIONS] --output <FILE> <FILE>
+
+Arguments:
+  <FILE>  输入文件路径
+
+Options:
+  -o, --output <FILE>          目标文件，默认拒绝覆盖
+      --if-exists <if-exists>  默认 fail，replace 允许替换其他可写普通文件 [possible values: fail, replace]
+      --json                   输出单个 JSON 对象，错误也写入 stdout
+      --quiet                  不显示进度和普通成功消息
+      --verbose                在 stderr 显示诊断信息
+      --no-progress            关闭终端进度
+      --color <color>          终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help                   Print help
+
+示例  itb anim reverse a.gif -o reversed.gif
+静态输出移除元数据。历史 Go WebP 文件须先核对来源和像素。
+生成或读取条码，返回条码的四个角点
+
+Usage: itb barcode [OPTIONS] <COMMAND>
+
+Commands:
+  encode  生成 QR、Code128、Code39、EAN13 或 EAN8 的 PNG
+  decode  读取静态 JPEG、PNG 或 WebP 内的条码，未检出时返回空数组
+
+Options:
+      --json           输出单个 JSON 对象，错误也写入 stdout
+      --quiet          不显示进度和普通成功消息
+      --verbose        在 stderr 显示诊断信息
+      --no-progress    关闭终端进度
+      --color <color>  终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help           Print help
+生成 QR、Code128、Code39、EAN13 或 EAN8 的 PNG
+
+Usage: itb barcode encode [OPTIONS] --output <output> <TYPE> <DATA>
+
+Arguments:
+  <TYPE>  [possible values: qr, code128, code39, ean13, ean8]
+  <DATA>  QR UTF-8、Code128 1–80 个 ASCII、Code39 大写标准字符或 EAN 数字
+
+Options:
+  -o, --output <output>
+          PNG 目标路径，自动创建父目录
+      --if-exists <if-exists>
+          目标存在时的处理方式 [default: fail] [possible values: fail, replace]
+      --error-correction <error-correction>
+          QR 纠错级别 [default: M] [possible values: L, M, Q, H]
+      --json
+          输出单个 JSON 对象，错误也写入 stdout
+      --module-size <module-size>
+          QR 每个模块的边长，单位 px [default: 10]
+      --quiet
+          不显示进度和普通成功消息
+      --border <border>
+          QR 静区的模块数，可以为 0 [default: 4]
+      --verbose
+          在 stderr 显示诊断信息
+      --module-width <module-width>
+          一维码每个模块的宽度，单位 px [default: 2]
+      --no-progress
+          关闭终端进度
+      --color <color>
+          终端颜色 [default: auto] [possible values: auto, always, never]
+      --module-height <module-height>
+          一维码条高，单位 px [default: 80]
+      --no-draw-text
+          省略一维码的底部文字
+  -h, --help
+          Print help
+
+示例
+  itb barcode encode qr '你好' -o code.png
+  itb barcode encode ean13 690123456789 -o item.png --json
+读取静态 JPEG、PNG 或 WebP 内的条码，未检出时返回空数组
+
+Usage: itb barcode decode [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  条码图片路径
+
+Options:
+      --type <type>    只查找这些码制，可以重复指定 [possible values: qr, micro-qr, rmqr, code128, code39, ean13,
+                       ean8]
+      --json           输出单个 JSON 对象，错误也写入 stdout
+      --quiet          不显示进度和普通成功消息
+      --verbose        在 stderr 显示诊断信息
+      --no-progress    关闭终端进度
+      --color <color>  终端颜色 [default: auto] [possible values: auto, always, never]
+  -h, --help           Print help
+
+示例
+  itb barcode decode code.png --type qr --json
+S3 对象存储，默认拒绝覆盖
+
+Usage: itb s3 [OPTIONS] <COMMAND>
+
+Commands:
+  put   上传本地文件，默认条件创建
+  get   下载并在提交前校验对象
+  stat  查询对象属性和元数据
+  list  列出指定前缀的对象
+  rm    仅删除一个字面对象键
+
+Options:
+  -e, --endpoint <endpoint>
+          端点 URL，默认读取 ITB_S3_ENDPOINT
+  -r, --region <region>
+          签名区域，默认 us-east-1
+  -b, --bucket <bucket>
+          存储桶名称，默认读取 ITB_S3_BUCKET
+      --json
+          输出单个 JSON 对象，错误也写入 stdout
+  -a, --access-key <access-key>
+          建议用 ITB_S3_ACCESS_KEY_ID
+      --quiet
+          不显示进度和普通成功消息
+  -s, --secret-key <secret-key>
+          建议用 ITB_S3_SECRET_ACCESS_KEY
+      --verbose
+          在 stderr 显示诊断信息
+      --no-progress
+          关闭终端进度
+      --session-token <session-token>
+          建议用 ITB_S3_SESSION_TOKEN
+      --color <color>
+          终端颜色 [default: auto] [possible values: auto, always, never]
+      --force-path-style[=<force-path-style>]
+          使用路径寻址 [possible values: true, false]
+      --ca-file <ca-file>
+          信任指定 PEM 或 DER 根证书
+      --proxy <proxy>
+          通过 HTTP CONNECT 代理访问 HTTPS 端点
+      --max-attempts <max-attempts>
+          单次请求尝试次数，含首次 [default: 3]
+      --connect-timeout <connect-timeout>
+          连接超时 [default: 30s]
+      --response-header-timeout <response-header-timeout>
+          等待响应头的超时 [default: 30s]
+      --operation-timeout <operation-timeout>
+          总超时，0 表示不限 [default: 0]
+  -h, --help
+          Print help
+上传本地文件，默认条件创建
+
+Usage: itb s3 put [OPTIONS] <FILE> [KEY]
+
+Arguments:
+  <FILE>  输入文件路径
+  [KEY]   按字面处理的对象键
+
+Options:
+  -e, --endpoint <endpoint>
+          端点 URL，默认读取 ITB_S3_ENDPOINT
+      --if-exists <if-exists>
+          已存在时的处理策略 [default: fail] [possible values: fail, skip, verify, replace]
+  -r, --region <region>
+          签名区域，默认 us-east-1
+      --verify
+          写入后用 HEAD 检查对象状态
+  -b, --bucket <bucket>
+          存储桶名称，默认读取 ITB_S3_BUCKET
+      --json
+          输出单个 JSON 对象，错误也写入 stdout
+      --skip-unchanged
+          仅配合 replace，摘要相同则跳过
+  -a, --access-key <access-key>
+          建议用 ITB_S3_ACCESS_KEY_ID
+      --quiet
+          不显示进度和普通成功消息
+      --skip-matching
+          仅配合 replace，状态匹配则复用
+      --metadata <metadata>
+          KEY=VALUE，可重复指定
+  -s, --secret-key <secret-key>
+          建议用 ITB_S3_SECRET_ACCESS_KEY
+      --verbose
+          在 stderr 显示诊断信息
+      --content-type <content-type>
+          覆盖自动检测的内容类型
+      --no-progress
+          关闭终端进度
+      --session-token <session-token>
+          建议用 ITB_S3_SESSION_TOKEN
+      --cache-control <cache-control>
+          缓存指令
+      --color <color>
+          终端颜色 [default: auto] [possible values: auto, always, never]
+      --force-path-style[=<force-path-style>]
+          使用路径寻址 [possible values: true, false]
+      --ca-file <ca-file>
+          信任指定 PEM 或 DER 根证书
+      --content-disposition <content-disposition>
+          内容处置
+      --content-encoding <content-encoding>
+          内容编码
+      --proxy <proxy>
+          通过 HTTP CONNECT 代理访问 HTTPS 端点
+      --max-attempts <max-attempts>
+          单次请求尝试次数，含首次 [default: 3]
+      --connect-timeout <connect-timeout>
+          连接超时 [default: 30s]
+      --response-header-timeout <response-header-timeout>
+          等待响应头的超时 [default: 30s]
+      --operation-timeout <operation-timeout>
+          总超时，0 表示不限 [default: 0]
+  -h, --help
+          Print help
+下载并在提交前校验对象
+
+Usage: itb s3 get [OPTIONS] <KEY>
+
+Arguments:
+  <KEY>  按字面处理的对象键
+
+Options:
+  -e, --endpoint <endpoint>
+          端点 URL，默认读取 ITB_S3_ENDPOINT
+  -o, --output <output>
+          目标路径，默认使用安全的对象文件名
+      --if-exists <if-exists>
+          本地文件存在时的处理策略 [default: fail] [possible values: fail, verify, replace]
+  -r, --region <region>
+          签名区域，默认 us-east-1
+  -b, --bucket <bucket>
+          存储桶名称，默认读取 ITB_S3_BUCKET
+      --json
+          输出单个 JSON 对象，错误也写入 stdout
+      --verify
+          对照对象 itb-sha256 元数据校验
+  -a, --access-key <access-key>
+          建议用 ITB_S3_ACCESS_KEY_ID
+      --quiet
+          不显示进度和普通成功消息
+      --verify-sha256 <verify-sha256>
+          可信的 64 位十六进制 SHA-256
+      --expect-size <expect-size>
+          期望字节数
+  -s, --secret-key <secret-key>
+          建议用 ITB_S3_SECRET_ACCESS_KEY
+      --verbose
+          在 stderr 显示诊断信息
+      --expect-content-type <expect-content-type>
+          期望的内容类型
+      --no-progress
+          关闭终端进度
+      --session-token <session-token>
+          建议用 ITB_S3_SESSION_TOKEN
+      --color <color>
+          终端颜色 [default: auto] [possible values: auto, always, never]
+      --force-path-style[=<force-path-style>]
+          使用路径寻址 [possible values: true, false]
+      --ca-file <ca-file>
+          信任指定 PEM 或 DER 根证书
+      --proxy <proxy>
+          通过 HTTP CONNECT 代理访问 HTTPS 端点
+      --max-attempts <max-attempts>
+          单次请求尝试次数，含首次 [default: 3]
+      --connect-timeout <connect-timeout>
+          连接超时 [default: 30s]
+      --response-header-timeout <response-header-timeout>
+          等待响应头的超时 [default: 30s]
+      --operation-timeout <operation-timeout>
+          总超时，0 表示不限 [default: 0]
+  -h, --help
+          Print help
+查询对象属性和元数据
+
+Usage: itb s3 stat [OPTIONS] <KEY>
+
+Arguments:
+  <KEY>  按字面处理的对象键
+
+Options:
+  -e, --endpoint <endpoint>
+          端点 URL，默认读取 ITB_S3_ENDPOINT
+  -r, --region <region>
+          签名区域，默认 us-east-1
+  -b, --bucket <bucket>
+          存储桶名称，默认读取 ITB_S3_BUCKET
+      --json
+          输出单个 JSON 对象，错误也写入 stdout
+  -a, --access-key <access-key>
+          建议用 ITB_S3_ACCESS_KEY_ID
+      --quiet
+          不显示进度和普通成功消息
+  -s, --secret-key <secret-key>
+          建议用 ITB_S3_SECRET_ACCESS_KEY
+      --verbose
+          在 stderr 显示诊断信息
+      --no-progress
+          关闭终端进度
+      --session-token <session-token>
+          建议用 ITB_S3_SESSION_TOKEN
+      --color <color>
+          终端颜色 [default: auto] [possible values: auto, always, never]
+      --force-path-style[=<force-path-style>]
+          使用路径寻址 [possible values: true, false]
+      --ca-file <ca-file>
+          信任指定 PEM 或 DER 根证书
+      --proxy <proxy>
+          通过 HTTP CONNECT 代理访问 HTTPS 端点
+      --max-attempts <max-attempts>
+          单次请求尝试次数，含首次 [default: 3]
+      --connect-timeout <connect-timeout>
+          连接超时 [default: 30s]
+      --response-header-timeout <response-header-timeout>
+          等待响应头的超时 [default: 30s]
+      --operation-timeout <operation-timeout>
+          总超时，0 表示不限 [default: 0]
+  -h, --help
+          Print help
+列出指定前缀的对象
+
+Usage: itb s3 list [OPTIONS] [PREFIX]
+
+Arguments:
+  [PREFIX]  对象键前缀 [default: ""]
+
+Options:
+  -e, --endpoint <endpoint>
+          端点 URL，默认读取 ITB_S3_ENDPOINT
+      --plain
+          每行仅输出一个键，含换行的键需改用 JSON
+      --page-size <page-size>
+          单页对象数 [default: 1000]
+  -r, --region <region>
+          签名区域，默认 us-east-1
+  -b, --bucket <bucket>
+          存储桶名称，默认读取 ITB_S3_BUCKET
+      --json
+          输出单个 JSON 对象，错误也写入 stdout
+      --limit <limit>
+          总数上限，0 表示不限 [default: 0]
+  -a, --access-key <access-key>
+          建议用 ITB_S3_ACCESS_KEY_ID
+      --continuation-token <continuation-token>
+          从上次输出的令牌继续
+      --quiet
+          不显示进度和普通成功消息
+      --all
+          读取后续分页，直到末页或总数上限
+  -s, --secret-key <secret-key>
+          建议用 ITB_S3_SECRET_ACCESS_KEY
+      --verbose
+          在 stderr 显示诊断信息
+      --no-progress
+          关闭终端进度
+      --session-token <session-token>
+          建议用 ITB_S3_SESSION_TOKEN
+      --color <color>
+          终端颜色 [default: auto] [possible values: auto, always, never]
+      --force-path-style[=<force-path-style>]
+          使用路径寻址 [possible values: true, false]
+      --ca-file <ca-file>
+          信任指定 PEM 或 DER 根证书
+      --proxy <proxy>
+          通过 HTTP CONNECT 代理访问 HTTPS 端点
+      --max-attempts <max-attempts>
+          单次请求尝试次数，含首次 [default: 3]
+      --connect-timeout <connect-timeout>
+          连接超时 [default: 30s]
+      --response-header-timeout <response-header-timeout>
+          等待响应头的超时 [default: 30s]
+      --operation-timeout <operation-timeout>
+          总超时，0 表示不限 [default: 0]
+  -h, --help
+          Print help
+仅删除一个字面对象键
+
+Usage: itb s3 rm [OPTIONS] <KEY>
+
+Arguments:
+  <KEY>  按字面处理的对象键
+
+Options:
+  -e, --endpoint <endpoint>
+          端点 URL，默认读取 ITB_S3_ENDPOINT
+      --yes
+          确认删除该键
+  -r, --region <region>
+          签名区域，默认 us-east-1
+  -b, --bucket <bucket>
+          存储桶名称，默认读取 ITB_S3_BUCKET
+      --json
+          输出单个 JSON 对象，错误也写入 stdout
+  -a, --access-key <access-key>
+          建议用 ITB_S3_ACCESS_KEY_ID
+      --quiet
+          不显示进度和普通成功消息
+  -s, --secret-key <secret-key>
+          建议用 ITB_S3_SECRET_ACCESS_KEY
+      --verbose
+          在 stderr 显示诊断信息
+      --no-progress
+          关闭终端进度
+      --session-token <session-token>
+          建议用 ITB_S3_SESSION_TOKEN
+      --color <color>
+          终端颜色 [default: auto] [possible values: auto, always, never]
+      --force-path-style[=<force-path-style>]
+          使用路径寻址 [possible values: true, false]
+      --ca-file <ca-file>
+          信任指定 PEM 或 DER 根证书
+      --proxy <proxy>
+          通过 HTTP CONNECT 代理访问 HTTPS 端点
+      --max-attempts <max-attempts>
+          单次请求尝试次数，含首次 [default: 3]
+      --connect-timeout <connect-timeout>
+          连接超时 [default: 30s]
+      --response-header-timeout <response-header-timeout>
+          等待响应头的超时 [default: 30s]
+      --operation-timeout <operation-timeout>
+          总超时，0 表示不限 [default: 0]
+  -h, --help
+          Print help
+启动 HTTP v1 服务，默认要求 ITB_API_TOKEN
+
+Usage: itb serve [OPTIONS]
+
+Options:
+      --addr <addr>
+          监听地址和端口 [default: 127.0.0.1:8080]
+      --max-upload <max-upload>
+          整个 multipart 请求上限，支持 KiB、MiB 或 GiB [default: 64MiB]
+      --json
+          输出单个 JSON 对象，错误也写入 stdout
+      --max-pixels <max-pixels>
+          输入和输出图片的最大像素数 [default: 50000000]
+      --max-dimension <max-dimension>
+          图片单边最大像素数 [default: 16384]
+      --quiet
+          不显示进度和普通成功消息
+      --max-concurrent <max-concurrent>
+          最大并发操作数 [default: 2]
+      --verbose
+          在 stderr 显示诊断信息
+      --max-working-bytes <max-working-bytes>
+          每个操作的工作集上限 [default: 512MiB]
+      --no-progress
+          关闭终端进度
+      --color <color>
+          终端颜色 [default: auto] [possible values: auto, always, never]
+      --timeout <timeout>
+          从接收请求体到准备好响应的超时，如 30s [default: 2m]
+      --no-auth
+          仅在回环地址关闭认证
+  -h, --help
+          Print help
+
+远程访问须配置 ITB_API_TOKEN 并使用 HTTPS 反向代理。
+  itb serve --addr 127.0.0.1:8080

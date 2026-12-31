@@ -1,496 +1,168 @@
-# Image processing and inspection
+# Image processing, inspection and quality
 
-[中文](images.md) · [English](images-en.md) · [README](../../README.en.md)
+## CLI
 
-For multi-frame GIF, animated WebP or APNG, see [Animation processing](animation-en.md). A `.png` target keeps the animation. Use `convert --frame 0` for a still.
+v0.13.0 changes the CLI. Use this table to migrate scripts. HTTP v1 keeps its original form fields.
+
+| v0.12.x | v0.13.0 |
+| --- | --- |
+| `itb version` | `itb --version` |
+| `--format json` / `--format plain` | `--json` / `--plain` |
+| `itb compress a.jpg b.jpg` | `itb compress a.jpg -o b.jpg` |
+| `resize --percent 50%` | `resize --scale 50%` |
+| `resize --width 640 --height 480 --mode fill` | `resize --size 640x480 --fit fill` |
+| `convert --lossless -q 80` | `convert --lossless --effort 80` |
+| `watermark --color` | `watermark --text-color` |
+| `compare --psnr --ssim` | `compare --metrics psnr,ssim` |
+| `animation extract --frame 0` / `convert --frame 0` | `anim frame --index 0` |
+| `animation extract --time 1s` | `anim frame --at 1s` |
+| `barcode generate --force` | `barcode encode --if-exists replace` |
+| `s3 upload` / `s3 download` / `s3 delete` | `s3 put` / `s3 get` / `s3 rm` |
+
+### Input and output
+
+- Use regular JPEG, PNG or WebP files. Limits are 16,384 pixels per side and 50 million pixels in total. CMYK JPEG fails. WebP input has a 256 MiB limit. Lossy WebP allows 16,383 pixels per side. See [animations](animation-en.md).
+- Transforms apply JPEG and WebP EXIF orientation to pixels. Static re-encoding removes metadata. Only PNG-to-PNG `convert` preserves 16-bit samples. Other transforms use 8-bit channels.
+- Specify the destination with `-o FILE` or `--output FILE`. The extension selects the format. Existing targets fail by default. Use `--if-exists replace` only to replace another writable regular file. On Windows, close applications that use it first.
+- Outputs must differ from inputs, watermarks and fonts. Hard-link aliases and symlink targets fail. The program stages and checks output in the destination directory. Only `compress --in-place` can replace its input.
+
+### Machine output
+
+`--json` writes one JSON object to stdout. Paths must support UTF-8. Only `inspect` and `s3 list` accept `--plain`. Do not combine it with `--json`. Choose either `--quiet` or `--verbose`. Use `--no-progress` to suppress progress. `--color auto|always|never` controls terminal colors.
+
+Check the exit code, then read `schema_version`. Ordinary transforms use `itb.<command>.v1`, such as `itb.resize.v1`. Successful reports include `input`, `output`, `encoder`, `width`, `height` and `elapsed_ms`.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Success. Check `error` and `warnings` on non-strict inspection. |
+| 1 | Failure. Read `error.code` and `error.retryable` in `itb.error.v1`. |
+| 3 | The write succeeded but the report failed. Check the destination before retrying. |
+| 130 | Cancellation. Check files before retrying. |
 
 ## Compress images
 
-Auto-detects the image format (PNG/JPEG or animation) and compresses it, keeping the original file by default:
-
-```bash
-# Compress a PNG (writes photo_compressed.png)
-./itb compress photo.png
-
-# Compress a JPEG (writes photo_compressed.jpg)
-./itb compress photo.jpg
-
-# Specify the output file
-./itb compress photo.png compressed.png
-
-# Overwrite the original (cannot be used with a destination path)
-./itb compress --in-place photo.jpg
-
-# Specify compression quality (1-100, default 80)
-./itb compress -q 90 photo.jpg
-
-# Machine-readable JSON output (contract itb.compress.v1)
-./itb compress -q 80 source.png output.png --format json
-```
-
-Compression output uses **safe commit**: the result is staged to a temporary
-file in the destination directory and, once the pipeline succeeds and the
-output validates (non-empty, correct format), atomically renamed to the target
-path. Any failure removes the temporary file — an existing destination stays
-untouched and no partial content ever appears at the target path.
-
-`--format json` emits the `itb.compress.v1` contract:
-
-```json
-{
-  "schema_version": "itb.compress.v1",
-  "input":  {"path": "source.png", "format": "png", "size": 120000, "sha256": "..."},
-  "output": {"path": "output.png", "format": "png", "size": 80000, "sha256": "..."},
-  "quality": 80,
-  "processor": "pngquant+oxipng",
-  "elapsed_ms": 123
-}
-```
-
-For stills, `processor` is `pngquant+oxipng` (PNG) or `djpeg+cjpeg` (JPEG); the
-input/output `sha256` is computed in a single streaming pass by the shared
-`internal/filehash` package, with observable change detection on the input
-side (a source modified mid-read fails with `E_SOURCE_CHANGED`).
-
-<details>
-<summary>Options & compression pipeline</summary>
-
-| Option | Default | Description |
-|------|--------|------|
-| `<src>` | (required) | Input image file path |
-| `[dst]` | `*_compressed.*` | Output path; appends `_compressed` to the original name when omitted |
-| `--in-place` | `false` | Overwrite the input file (cannot be used with `[dst]`) |
-| `-q, --quality` | `80` | Compression quality 1-100 |
-| `--format` | `table` | Output format: `table` / `json` (JSON contract `itb.compress.v1`) |
-
-**Compression pipeline**
-
-- **PNG**: `pngquant` → `oxipng` (lossy + lossless, two-stage compression)
-- **JPEG**: `djpeg` → `cjpeg` (libjpeg-turbo decode + encode)
-
-</details>
-
-## Crop images
-
-Keep a region of the image by anchor and percentage.
-
-```bash
-# Keep the left 40% of the width
-./itb crop --anchor left --width 40% a.jpg
-
-# Keep the right 40% of the width
-./itb crop --anchor right --width 40% a.jpg
-
-# Keep the top-left 40% x 40% region
-./itb crop --anchor top-left --width 40% --height 40% a.jpg
-
-# Keep the center 40% x 40% region
-./itb crop --anchor center --width 40% --height 40% a.jpg
+```sh
+itb compress photo.png
+itb compress photo.jpg -q 85 -o smaller.jpg --json
+itb compress photo.png -q 80 -o smaller.png --json
 ```
 
 <details>
-<summary>Options & rules</summary>
+<summary>Options, compression and workspace</summary>
 
-| Option | Default | Description |
-|------|--------|------|
-| `<src>` | (required) | Input image path |
-| `[dst]` | `*_cropped.*` | Output path; appends `_cropped` to the original name when omitted |
-| `--anchor` | (required) | Crop anchor: `left` / `right` / `top` / `bottom` / `top-left` / `top-right` / `bottom-left` / `bottom-right` / `center` |
-| `--width` | | Crop width as a percentage, e.g. `40%` |
-| `--height` | | Crop height as a percentage, e.g. `40%` |
+Preserve the format. Use JPEG, PNG or supported animations. For static WebP, use `convert`. The default output is `<name>_compressed.<ext>`. `-q` or `--quality` accepts 1–100 and defaults to 80. Small files can grow. `itb.compress.v2` reports `encoder` and `preserved_original`.
 
-**Rules**
+After approval, use `itb compress copy.jpg --in-place` for atomic replacement. Omit `-o` and `--if-exists`. Other hard links retain the old file. Back up originals and metadata first.
 
-- Only the percentage format is supported, in the range `(0, 100]`
-- `left` / `right` require `--width` and must not provide `--height`
-- `top` / `bottom` require `--height` and must not provide `--width`
-- `top-left` / `top-right` / `bottom-left` / `bottom-right` / `center` require both `--width` and `--height`
+- JPEG uses progressive encoding. For a progressive 4K JPEG, allow about 12 MiB (4:2:0) or 24 MiB (4:4:4) of extra temporary storage.
+- PNG quality sets a minimum for quantization. Keep the original on `E_QUALITY_TOO_LOW`. Only static PNG compression converts decoded RGB ICC profiles to sRGB. The profile and color table each have a 4 MiB limit. There is no separate gAMA correction. Quantization can change alpha.
+- From 1,048,576 pixels, images with up to 256 distinct converted RGBA values use an exact palette that preserves hidden RGB. Other images still undergo quantization. Large repetitive images can compress in parallel. Palette order, size and hashes can change.
 
 </details>
 
-## Resize images
+## Crop
 
-Resize by width/height, by percentage, or using different modes.
-
-```bash
-# Specify the width, scale proportionally
-./itb resize --width 1200 photo.jpg
-
-# Specify a box, preserve aspect ratio (fit)
-./itb resize --width 1200 --height 630 --mode fit photo.jpg
-
-# Specify a box and crop to fill
-./itb resize --width 1200 --height 630 --mode fill --anchor top photo.jpg
-
-# Scale by percentage
-./itb resize --percent 50% photo.png
+```sh
+itb crop photo.jpg --anchor right --width 47% -o poster.jpg
+itb crop photo.jpg --anchor top --height 60% -o header.jpg
+itb crop photo.jpg --anchor top-left --width 40% --height 40% -o corner.jpg
+itb crop photo.jpg --anchor center --width 50% --height 70% -o center.jpg
 ```
 
-<details>
-<summary>Options</summary>
+Specify `--anchor`. For `left` and `right`, specify only width. For `top` and `bottom`, specify only height. For `center` and corners, specify both. Percentages describe the retained area. The default output is `<name>_cropped.<ext>`.
 
-| Option | Default | Description |
-|------|--------|------|
-| `<src>` | (required) | Input image path |
-| `[dst]` | `*_resized.*` | Output path |
-| `--width` | | Target width (pixels) |
-| `--height` | | Target height (pixels) |
-| `--percent` | | Scale exactly by percentage, e.g. `50%`; upscaling like `200%` works |
-| `--mode` | `fit` | Resize mode: `fit` / `fill` / `stretch` |
-| `--anchor` | `center` | Anchor for `fill` mode |
-| `--filter` | `lanczos` | Resampler: `nearest` / `linear` / `mitchell` / `catmullrom` / `lanczos` |
+## Resize
 
-**Rules**
-
-- Either `--percent` or at least one of `--width` / `--height` must be provided
-- `--percent` cannot be combined with `--width` / `--height`
-- `fit` accepts a single dimension and preserves the aspect ratio
-- `fill` requires both width and height
-- `stretch` does not preserve the aspect ratio when both dimensions are given
-
-**Choosing a resampler**
-
-- `nearest`: fastest, no antialiasing; useful for pixel art and masks
-- `linear`: fast bilinear interpolation with smooth output
-- `mitchell`: Mitchell-Netravali cubic filter; smoother output with less ringing than Catmull-Rom
-- `catmullrom`: sharp cubic filter with a good quality/performance balance
-- `lanczos`: default high-quality filter for photographic images where maximum detail retention matters
-
-</details>
-
-## Rotate images
-
-Rotate by any angle: positive angles rotate counter-clockwise, negative angles clockwise; exact `90/180/270` are interpolation-free, while arbitrary angles use bilinear interpolation and adjust the output canvas following imaging's rotated bounding-box rules, avoiding cropping the subject at common angles.
-
-```bash
-# 90 degrees counter-clockwise (writes photo_rotated.jpg)
-./itb rotate --angle 90 photo.jpg
-
-# 90 degrees clockwise
-./itb rotate --angle -90 photo.jpg clockwise.jpg
-
-# Arbitrary angle (canvas adjusts as needed; PNG keeps transparency)
-./itb rotate --angle 45 transparent.png result.png
-
-# Fractional angle
-./itb rotate --angle 22.5 photo.webp rotated.webp
+```sh
+itb resize photo.jpg --width 800 -o preview.jpg
+itb resize photo.jpg --height 400 -o short.jpg
+itb resize photo.jpg --size 1200x630 --fit fill --anchor top -o cover.jpg
+itb resize photo.jpg --size 800x600 --fit fit --filter mitchell -o box.jpg
+itb resize photo.jpg --scale 50% -o half.jpg
 ```
 
-<details>
-<summary>Options</summary>
+Choose one of `--width`, `--height`, `--size` or `--scale`. One side preserves the aspect ratio. The default output is `<name>_resized.<ext>`.
 
 | Option | Default | Description |
-|------|--------|------|
-| `<src>` | (required) | Input image file path (still or animated) |
-| `[dst]` | `*_rotated.*` | Output path; appends `_rotated` to the original name when omitted |
-| `--angle` | (required) | Rotation angle (degrees): positive = counter-clockwise, negative = clockwise; fractional values allowed, range `(-360, 360)` and must not be `0` |
+| --- | --- | --- |
+| `--fit` | `fit` | For two sides, `fit` stays inside without enlargement. `fill` fills and crops. `stretch` changes the aspect ratio. |
+| `--anchor` | `center` | Crop position for `fill`. Choose the center, a side or a corner. |
+| `--filter` | `lanczos` | `nearest`, `linear`, `mitchell`, `catmullrom`, `lanczos` |
 
-</details>
+## Rotate
 
-Rotation semantics:
-
-- Rotate the full animation canvas. Apply JPEG EXIF orientation before rotation
-- Arbitrary angles adjust the output canvas following imaging's rotated bounding-box rules, avoiding cropping the subject at common angles; uncovered areas stay transparent for PNG/WebP and are flattened onto white for JPEG
-- `<dst>` must not resolve to the same file as `<src>` (equivalent paths, hard links, and symlinks are rejected); the HTTP API exposes `rotate` as well
-
-## Format conversion
-
-Convert between `jpg/jpeg/png/webp`; the output format is determined only by the required `<dst>` extension. Animations also support `.gif` and `.apng`. The EXIF orientation of **JPEG** inputs is applied to the actual pixels during conversion (orientation metadata embedded in WebP files is not processed), and EXIF/GPS/XMP metadata is not carried over to the output.
-
-**Input and orientation**. Transforms accept JPEG, PNG and WebP stills, multi-frame GIFs, animated WebP and APNG. JPEG orientation applies before size planning and pixel processing.
-
-```bash
-# Convert to WebP
-./itb convert photo.png photo.webp
-
-# Transparent PNG → JPG with a custom background color
-./itb convert photo.png photo.jpg --background "#FFFFFF"
-
-# Specify the output path
-./itb convert photo.jpg output.png
+```sh
+itb rotate photo.jpg --angle 90 -o left.jpg
+itb rotate photo.jpg --angle -90 -o right.jpg
+itb rotate photo.png --angle 22.5 -o tilted.png
 ```
 
-Conversion semantics are fixed per target format:
+Positive angles turn counterclockwise. Negative angles turn clockwise. Absolute angles must exceed 0 and stay below 360 degrees. Right angles require no resampling. The default output is `<name>_rotated.<ext>`.
 
-| Target | quality | lossless | Alpha | background |
-|--------|---------|----------|-------|------------|
-| JPEG | applies | unsupported (error) | flattened onto the background | applies |
-| PNG | ignored | always lossless (no extra effect) | preserved | ignored |
-| WebP | applies (compression effort in lossless mode) | switches to lossless encoding | preserved (kept in both lossy and lossless modes) | ignored |
+## Convert formats
 
-<details>
-<summary>Options</summary>
-
-| Option | Default | Description |
-|------|--------|------|
-| `<src>` | (required) | Input image path (still or animated) |
-| `--frame` | — | Extract the displayed frame at a zero-based index |
-| `<dst>` | (required) | Output path; its `.jpg` / `.jpeg` / `.png` / `.webp` / `.gif` / `.apng` extension determines the target format |
-| `-q, --quality` | `80` | JPEG/WebP output quality; compression effort in lossless WebP mode; ignored for PNG |
-| `--lossless` | `false` | Use lossless WebP encoding; PNG is always lossless, so this has no extra effect on PNG |
-| `--background` | `#FFFFFF` | Background color for transparent areas when converting to JPEG (must be opaque) |
-
-</details>
-
-## Grayscale conversion
-
-`grayscale <src> [dst]` converts stills and animations to opaque grayscale, applying JPEG EXIF orientation before background compositing, BT.601-style luma calculation and quantization. Dimensions stay unchanged. Output must not alias the input file.
-
-```bash
-itb grayscale photo.jpg
-itb grayscale --levels 16 --dither fs photo.jpg eink.png
-itb grayscale --levels 4 --dither ordered photo.png output.png
-itb grayscale --background "#FFFFFF" transparent.webp output.png
-itb resize --width 800 photo.jpg resized.png
-itb grayscale --levels 16 --dither fs resized.png eink.png
+```sh
+itb convert photo.png -o compressed.webp -q 80
+itb convert photo.png -o flat.jpg --background '#ffffff'
+itb convert photo.png -o exact.webp --lossless --effort 80
+itb convert photo.png -o legacy.webp --lossless --legacy-compatible
 ```
 
-| Option | Default | Description |
-|--------|---------|-------------|
-| `[dst]` | `<name>_grayscale.png` | Output path; extension selects the still or animated format |
-| `--levels` | `256` | `2` / `4` / `16` / `256` gray levels |
-| `--dither` | `none` | `none` / `fs` (serpentine Floyd–Steinberg) / `ordered` (4×4 Bayer); dithering requires fewer than 256 levels |
-| `--background` | `#FFFFFF` | Opaque compositing background for every output format; accepts `#RGB` / `#RRGGBB` / `#RRGGBBAA` |
-| `-q, --quality` | `90` | JPEG/lossy WebP quality, 1–100; encoding effort for lossless WebP, ignored for PNG |
-| `--lossless` | `false` | Use lossless WebP; PNG is always lossless, JPEG rejects this flag |
-| `--format` | `text` | `text` / `json`; controls failures only, success remains text; errors use existing `itb.error.v1` |
+Specify `-o`. JPEG needs an opaque background and defaults to white. PNG is lossless. Lossy WebP quality defaults to 80. For lossless WebP, choose `--effort` from 1–100. The default is 80. Omit `-q`.
 
-Defaults apply only when parameters are omitted; explicitly supplying `levels=0` or `quality=0` through CLI/API returns an argument error.
+Use `--legacy-compatible` only for new static WebP files that older readers need. Transparent files can grow substantially. This option cannot repair historical files. Old lossless files can decode differently. Old lossy files with transparency can fail to decode. Retain the files and compare against trusted originals and historical hashes. See the [separate recovery tool](../../tools/webp-compat/).
 
-On Unix, new outputs use private permissions (0600, further restricted by umask); replacing an existing regular file preserves its permissions. Replacing a symlink keeps private permissions and leaves its target untouched. Failures retain the old file's content and permissions. Windows permissions follow the operating system's model.
+## Grayscale
 
-Image-transform commands return CLI `E_INVALID_ARGUMENT` for unsupported input/output formats; barcode decoding retains its domain contract `E_FILE_READ` for invalid images. The grayscale HTTP endpoint returns `400 invalid_argument` for an invalid `to` parameter, `415 unsupported_format` for unsupported input media, and `500 internal_error` for server-side output creation, encoding, close or commit failures, without exposing internal paths.
+```sh
+itb grayscale photo.png --levels 4 --dither ordered -o eink.png
+itb grayscale photo.png --levels 16 --dither fs --background '#fff' -o gray.png
+itb grayscale photo.jpg -o gray.webp --lossless --json
+```
 
-Static PNG always uses single-channel Gray8: `--levels 16` restricts pixel values to 16 levels, without Gray4 packing. JPEG/WebP do not promise single-channel encoding, and lossy encoding may change quantized values; use PNG or lossless WebP to preserve the exact levels. Output is fully staged in the destination directory before replacement, preserving existing targets on pre-commit failures; Unix rename replacement is atomic, Windows does not guarantee atomicity.
-
-For e-ink photos, try 16 levels + FS; try no dithering for text/comics. Resize before dithering so interpolation does not alter the discrete gray distribution, and check results on the target device. Defaults are 256 levels without dithering. Device profiles, brightness/contrast enhancement and hardware pixel packing are outside this command's scope.
+The default output is `<name>_grayscale.png`. All formats use an opaque background, white by default. `--levels` supports 2, 4, 16 and 256. The default is 256. Lower levels support `--dither none`, `fs` and `ordered`. Static PNG uses Gray8. Lossy quality defaults to 90 and can change discrete levels.
 
 ## Watermark
 
-Add text or image watermarks to images; text watermarks support two modes — position (single point) and repeated tile — while image watermarks support the position mode only. For image watermarks, `<dst>` must not alias the file passed to `--image`.
-
-### Position watermark (position)
-
-Adds a single watermark at the specified position. The text color (black/white) is chosen automatically based on background brightness, with an outline for readability.
-
-```bash
-# Default: bottom-right
-./itb watermark -t "© Author" photo.jpg
-
-# Specify the position
-./itb watermark -t "Copyright" --position center photo.png
-
-# Adjust opacity
-./itb watermark -t "Author" --opacity 0.8 photo.png
-
-# Specify the output path
-./itb watermark -t "Author" photo.jpg output.jpg
-
-# Image watermark
-./itb watermark --image logo.png --scale 0.2 --position bottom-right photo.jpg
+```sh
+itb watermark photo.jpg --text Demo --position center --opacity 0.4 -o tagged.jpg
+itb watermark photo.jpg --image logo.png --scale 0.2 -o logoed.jpg
+itb watermark photo.jpg --text Proof --mode repeat --angle 30 --space 2 --text-color '#888' -o tiled.jpg
 ```
 
-### Repeated tile watermark (repeat)
-
-Text is tiled across the whole image, with adjustable rotation angle and spacing.
-
-```bash
-# Basic usage
-./itb watermark -t "WATERMARK" --mode repeat photo.png
-
-# Custom angle and opacity
-./itb watermark -t "DRAFT" --mode repeat --angle 45 --opacity 0.3 photo.png
-
-# Custom color
-./itb watermark -t "CONFIDENTIAL" --mode repeat --color "#FF0000" photo.png
-```
-
-<details>
-<summary>Options</summary>
-
-**Common options**
+Choose `--text` or `--image`. The default output is `<name>_watermarked.<ext>`. Use a still image for the overlay. For missing glyphs, specify a TTF, OTF or TTC font with `--font`. The font limit is 64 MiB. The text limit is 4,096 characters. Complex script shaping is unavailable.
 
 | Option | Default | Description |
-|------|--------|------|
-| `<src>` | (required) | Input image path |
-| `-t, --text` | Required unless using `--image` | Watermark text |
-| `[dst]` | `*_watermarked.*` | Output path; appends `_watermarked` to the original name when omitted |
-| `-m, --mode` | `position` | Watermark mode: `position` / `repeat` |
-| `--color` | (auto) | Watermark color (`#RGB` / `#RRGGBB` / `#RRGGBBAA`); empty = auto black/white |
-| `--opacity` | `0.5` | Opacity, range 0–1 |
-| `--font-size` | `0` | Font size; `0` = computed from the image; max `4096` |
-| `--font` | (auto) | Font file path; empty = auto-selects an available default font |
-| `--image` | Required unless using `--text` | Image watermark path |
-| `--scale` | `0.2` | Image watermark scale, relative to the shorter side of the base image |
+| --- | --- | --- |
+| `--mode` | `position` | Place a mark or tile text with `repeat`. |
+| `--position` | `bottom-right` | Select `center` or a corner for placement. |
+| `--margin` | 0.04 | Margin as a fraction of the shorter side. |
+| `--scale` | 0.2 | Ratio of the shorter sides of the overlay and base image. |
+| `--opacity` | 0.5 | 0–1 |
+| `--text-color` | auto | `#RGB`, `#RRGGBB` or `#RRGGBBAA` |
+| `--font-size` | 0 | Automatic. Maximum 4,096 pixels. |
+| `--angle` / `--space` | 30 / 2 | Tile angle in degrees and spacing in font sizes. |
 
-**position mode options**
+## Compare quality
 
-| Option | Default | Description |
-|------|--------|------|
-| `--position` | `bottom-right` | Position: `bottom-right` / `bottom-left` / `top-right` / `top-left` / `center` |
-| `--margin` | `0.04` | Margin ratio, relative to the shorter side of the image; must be `>= 0` |
-
-**repeat mode options**
-
-| Option | Default | Description |
-|------|--------|------|
-| `--angle` | `30` | Rotation angle (degrees), range `-360` to `360` |
-| `--space` | `0` | Tile spacing; `0` = auto-computed from font size |
-
-</details>
-
-## Image quality comparison
-
-Read-only comparison of two images using objective quality metrics (PSNR / SSIM / MS-SSIM), implemented in pure Go with no external tools.
-
-```bash
-# Default: PSNR + MS-SSIM
-./itb compare original.jpg compressed.jpg
-
-# SSIM only
-./itb compare original.jpg compressed.jpg --ssim
-
-# All metrics
-./itb compare original.jpg compressed.jpg \
-  --psnr --ssim --ms-ssim
+```sh
+itb compare photo.jpg smaller.jpg --json
+itb compare photo.jpg smaller.jpg --metrics psnr,ssim,ms-ssim --json
+itb compare photo.png smaller.png --metrics psnr
 ```
 
-<details>
-<summary>Options</summary>
+Use matching display dimensions. The defaults are PSNR and MS-SSIM. `--metrics` selects specific metrics. SSIM requires at least 11 pixels on the shorter side. MS-SSIM requires 161. For smaller images, select only PSNR. Transparent images use premultiplied RGB and alpha. `itb.compare.v1` signals infinity with `psnr_infinite=true` and omits `psnr`. The estimated working set uses 24 bytes per pixel with a 512 MiB limit.
 
-| Option | Default | Description |
-|------|--------|------|
-| `<src>` | (required) | Reference image |
-| `<dst>` | (required) | Image to compare |
-| `--psnr` | - | Compute PSNR (peak signal-to-noise ratio in dB; `+Inf` when identical) |
-| `--ssim` | - | Compute SSIM (structural similarity, standard 11×11 Gaussian window) |
-| `--ms-ssim` | - | Compute MS-SSIM (fixed five scales; short edge must be ≥ 161 pixels) |
+## Inspect images
 
-</details>
-
-> When no metric flag is given, PSNR and MS-SSIM are computed by default; once any metric flag is provided, only the explicitly selected metrics are computed.
-
-Comparison semantics:
-
-- Compare two stills or two animations with identical timelines. JPEG EXIF orientation is normalized, so the comparison targets the actual visual pixels
-- Both images must share identical logical dimensions (`1920×1080` vs `1280×720` fails immediately); there is no implicit resize / crop / pad
-- `<src>` and `<dst>` are both read-only inputs; comparing a file with itself is a valid sanity check (prints `PSNR: +Inf dB`)
-- SSIM requires both sides to be ≥ 11×11; MS-SSIM uses a fixed five-scale definition and requires a short edge ≥ 161 pixels — use `--psnr` or `--ssim` for smaller images
-- Images with alpha use an itb-defined alpha-aware variant (premultiplied RGB plus A compared together); values are not expected to match third-party tools that compare RGB only
-- Output order is fixed as PSNR, SSIM, MS-SSIM, for example:
-
-```text
-PSNR: 42.318274 dB
-SSIM: 0.976391
-MS-SSIM: 0.987423
+```sh
+itb inspect photo.jpg
+itb inspect photo.jpg --plain
+itb inspect photo.jpg --hash sha256 --hash crc32 --no-detail --json
+itb inspect photo.jpg --no-hash --json
+itb inspect photo.webp --strict --full-decode --json
+itb inspect input.gif --strict --frames --json
 ```
 
-This capability is exposed through the CLI only and is not part of the HTTP API.
-
-## Image inspection
-
-Read file info, content-recognition results, basic image info, detailed metadata, and file hash.
-
-**Content recognition (since `itb.inspect.v3`)**: the format is recognized from
-the **file content** (magic sniffing plus streamed XML parsing for SVG), never
-from the extension. PNG / APNG / JPEG / GIF / WebP / BMP / TIFF / SVG are recognized:
-BMP and TIFF are fully raster-decodable (via `golang.org/x/image`); SVG is
-recognized as an image (`recognized=true`) but is **never raster-decoded**
-(`decode_supported=false`) — that is a capability boundary, not corruption, and
-SVG files without explicit width/height are valid. After recognition SVG gets a
-**full XML structure validation** (parse to EOF, single root, no dangling
-content): truncated or malformed SVG reports `error.structure_invalid` by
-default and fails under `--strict`.
-
-```bash
-# Default table output; computes all hashes; prints detailed data
-./itb inspect photo.jpg
-
-# JSON output
-./itb inspect --format json photo.jpg
-
-# Print only sha256
-./itb inspect --format plain photo.jpg
-
-# Disable detailed data
-./itb inspect --no-detail photo.jpg
-
-# Skip hash computation
-./itb inspect --no-hash photo.jpg
-
-# Compute only selected algorithms (repeatable)
-./itb inspect --hash sha256 --hash crc32 --no-detail --format json photo.jpg
-
-# Check every frame of GIF, animated WebP and APNG files before upload
-./itb inspect --strict --full-decode --format json image.png
-```
-
-<details>
-<summary>Options</summary>
-
-| Option | Default | Description |
-|------|--------|------|
-| `<src>` | (required) | Input image path |
-| `--format` | `table` | Output format: `table` / `json` / `plain` (`plain` prints only the SHA-256) |
-| `--no-detail` | `false` | Skip detailed metadata |
-| `--detail` | `true` | Kept for compatibility (hidden from help); equivalent to not passing `--no-detail` |
-| `--hash` | (all) | Compute only the specified algorithms (repeatable: `sha256` / `sha1` / `md5` / `crc32`); all are computed when omitted |
-| `--no-hash` | `false` | Skip file hash computation (mutually exclusive with `--hash`) |
-| `--strict` | `false` | Return an error immediately if image parsing fails |
-| `--frames` | `false` | Decode all frames and report their individual timing and layout |
-| `--full-decode` | `false` | Decode the entire image. Check every frame of GIF, animated WebP and APNG files and report the count on success |
-
-</details>
-
-Hashing is implemented by the shared `internal/filehash` package using a
-**single streaming pass followed by change detection**: after hashing, the file
-is re-checked (`os.SameFile` + size/modtime). If an observable change happened
-during the read (in-place modification, replacement, or deletion), the command
-fails with `E_SOURCE_CHANGED` instead of emitting a questionable digest;
-malicious concurrent modifications that preserve size and modtime cannot be
-detected. The `plain` output requires sha256 to be in the computed set
-(combinations like `--hash crc32` are rejected as argument errors).
-
-The JSON contract version is `itb.inspect.v3`. v3 adds the `content`
-recognition object:
-
-```json
-{
-  "content": {
-    "format": "jpeg",
-    "canonical_extension": ".jpg",
-    "mime_type": "image/jpeg",
-    "recognized": true,
-    "decode_supported": true,
-    "full_decode_supported": true,
-    "extension_matches": true
-  }
-}
-```
-
-| Field | Description |
-|------|------|
-| `format` / `canonical_extension` / `mime_type` | Recognized canonical format name, canonical extension, and authoritative MIME (from the format registry); omitted when unrecognized |
-| `recognized` | Whether the file content is recognized as a supported format (including SVG) |
-| `decode_supported` | Whether a raster decoder exists; `false` for SVG (capability boundary, not corruption) |
-| `full_decode_supported` | Whether `--full-decode` is supported; `false` for SVG (using it on SVG records a warning) |
-| `extension_matches` | Whether the file extension matches the recognized format (aliases like `.jpeg`/`.tif` also match) |
-
-Detection runs in three stages: **content recognition → structure validation
-(`image.DecodeConfig`; SVG uses full XML structure validation instead) →
-optional full decode**. Unrecognized content keeps the v2 behavior
-(`error.decode_config_failed`, error under `--strict`); content recognized as
-SVG whose document is structurally broken reports `error.structure_invalid`
-(error under `--strict`).
-
-The default check skips pixel decoding and can miss damage in later frames.
-With `--full-decode`, `inspect` decodes every frame of GIF, animated WebP and APNG files.
-If any frame fails to decode, `--strict` makes the command fail.
-Without `--strict`, the result includes `warnings` and `full_decode_ok=false` and omits the partial count.
-
-| Field | Description |
-|------|------|
-| `full_decode_ok` | Omitted if the decoder did not run. A full decode sets this field to `true` on success or `false` on failure |
-| `frame_count` | Number of frames after a successful full decode of a GIF, animated WebP or APNG. Static WebP files omit this field |
-| `animation_known` | Check before using `animated`. GIF requires full decoding. WebP uses VP8X. PNG uses the animation control chunk |
-| `animated` | Animation state, meaningful only when `animation_known=true` |
+- Detection uses file contents. Inspection also supports BMP, TIFF and SVG. SVG checks parse XML without rendering or fetching external resources. Default hashes are SHA-256, SHA-1, MD5 and CRC32. `--plain` prints only SHA-256. Repeat `--hash` to select algorithms. Omit `--no-hash` when selecting hashes.
+- In `itb.inspect.v3`, check `content.recognized`, `content.format`, `error` and `warnings` first. `--strict` fails on parse errors. `--full-decode` checks all pixels, including lossless WebP transparency. `--frames` also lists the animation timeline. Check `image.animation_known` before relying on `image.animated`.

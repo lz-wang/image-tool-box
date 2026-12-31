@@ -1,0 +1,44 @@
+[20 {}]
+<ESC>[1;36mINSPECT<ESC>[0m  <ESC>[32m完成<ESC>[0m
+文件      相册-山海
+  🌅长文件名-测试.pn
+  g
+大小      72 B
+格式      png
+尺寸      1 × 1
+颜色      RGB
+[40 {'NO_COLOR': '1'}]
+INSPECT  完成
+文件      相册-山海🌅长文件名-测试.png
+大小      72 B
+格式      png
+尺寸      1 × 1
+颜色      RGB
+[60 {'TERM': 'dumb'}]
+INSPECT  完成
+文件      相册-山海🌅长文件名-测试.png
+大小      72 B
+格式      png
+尺寸      1 × 1
+颜色      RGB
+[80 {}]
+<ESC>[1;36mINSPECT<ESC>[0m  <ESC>[32m完成<ESC>[0m
+文件      相册-山海🌅长文件名-测试.png
+大小      72 B
+格式      png
+尺寸      1 × 1
+颜色      RGB
+[100 {}]
+<ESC>[1;36mINSPECT<ESC>[0m  <ESC>[32m完成<ESC>[0m
+文件      相册-山海🌅长文件名-测试.png
+大小      72 B
+格式      png
+尺寸      1 × 1
+颜色      RGB
+[120 {}]
+<ESC>[1;36mINSPECT<ESC>[0m  <ESC>[32m完成<ESC>[0m
+文件      相册-山海🌅长文件名-测试.png
+大小      72 B
+格式      png
+尺寸      1 × 1
+颜色      RGB

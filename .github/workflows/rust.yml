@@ -1,0 +1,188 @@
+name: Rust checks and archives
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+      tag:
+        type: string
+      release:
+        type: boolean
+        default: false
+    outputs:
+      coverage:
+        description: ID of the checked LCOV report
+        value: ${{ jobs.checks.outputs.coverage }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: '0'
+  PYTHONUTF8: '1'
+
+jobs:
+  checks:
+    name: Rust checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      coverage: ${{ steps.report.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+        with:
+          target: x86_64-unknown-linux-gnu
+          release: ${{ inputs.release }}
+          components: rustfmt,clippy,llvm-tools-preview
+      - run: python3 -B -m unittest discover -s .github/scripts
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test debug build and export LLVM coverage
+        if: '!inputs.release'
+        run: bash .github/scripts/coverage.sh
+      - name: Test debug build
+        if: inputs.release
+        run: cargo test --locked
+      - name: Test the isolated legacy WebP reader
+        run: |
+          python3 tools/webp-compat/prepare.py
+          cargo test --locked --manifest-path tools/webp-compat/Cargo.toml
+      - name: Share Rust coverage
+        id: report
+        if: "!inputs.release && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'"
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-rust-${{ github.run_attempt }}
+          path: coverage.lcov
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-amd64
+            target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - name: linux-arm64
+            target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+          - name: macos-amd64
+            target: x86_64-apple-darwin
+            runner: macos-15-intel
+          - name: macos-arm64
+            target: aarch64-apple-darwin
+            runner: macos-15
+          - name: windows-amd64
+            target: x86_64-pc-windows-msvc
+            runner: windows-2025
+          - name: windows-arm64
+            target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+      CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: ./.github/actions/rust
+        id: rust
+        with:
+          target: ${{ matrix.target }}
+          release: ${{ inputs.release }}
+          components: ${{ runner.os == 'Windows' && 'llvm-tools-preview' || '' }}
+      - name: Cache Cargo hit
+        if: "!inputs.release && steps.rust.outputs.hit == 'true'"
+        run: echo "Matched Cargo dependencies"
+      - name: Cache Cargo miss
+        if: "!inputs.release && steps.rust.outputs.hit != 'true'"
+        run: echo "Refreshing Cargo dependencies"
+      - name: Locate the PE inspector
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $hostTriple = (rustc -vV | Select-String '^host: ').Line.Split(' ')[1]
+          $bin = Join-Path (rustc --print sysroot) "lib\rustlib\$hostTriple\bin"
+          if (Test-Path "$bin\llvm-readobj.exe") {
+            $bin >> $env:GITHUB_PATH
+          } else {
+            Get-Command llvm-readobj
+          }
+      - name: Locate the ELF inspector
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v llvm-readelf; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends llvm
+          fi
+      - name: Verify the target dependency tree
+        run: |
+          mkdir -p target
+          host="$(rustc -vV | sed -n 's/^host: //p')"
+          cargo fetch --locked --target "$TARGET" --target "$host"
+          cargo tree --locked --target "$TARGET" -e normal,build --prefix none \
+            | awk '{print $1,$2}' | LC_ALL=C sort -u > "target/$TARGET.packages"
+          if grep -E '^(cc|cmake|ring|aws-lc(-rs|-sys)|openssl(-sys)?|libdeflater|libdeflate-sys|libwebp-sys|zlib-sys|libz-sys) ' "target/$TARGET.packages"; then
+            exit 1
+          fi
+      - name: Test and build the optimized binary
+        run: |
+          cargo test --release --locked --target "$TARGET"
+          cargo build --release --locked --target "$TARGET" --message-format=json-render-diagnostics > "target/$TARGET.build.jsonl"
+      - name: Check image, animation, HTTP, S3, TLS and CLI contracts
+        if: matrix.name == 'linux-amd64'
+        env:
+          ITB_RUST: ${{ github.workspace }}/target/${{ matrix.target }}/release/itb
+        run: |
+          python -m pip install --disable-pip-version-check 'pillow==13.0.0'
+          python tests/accept.py
+          python tests/static.py
+          python tests/animation.py
+          python tests/http_api.py
+          python tests/storage.py
+          python tests/release.py
+          tag="$(python -c 'import tomllib; print("v" + tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
+          python scripts/verify-skill.py --offline --tag "$tag" --binary "$ITB_RUST"
+      - uses: actions/setup-node@v7
+        if: inputs.release && matrix.name == 'linux-amd64'
+        with:
+          node-version: '24'
+      - name: Verify the published skill matches the binary and tag
+        if: inputs.release && matrix.name == 'linux-amd64'
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: python scripts/verify-skill.py --tag "$RELEASE_TAG" --binary "target/$TARGET/release/itb"
+      - name: Verify and test the packaged binary
+        run: |
+          python tools/package.py --target "$TARGET" --dist dist
+          python .github/scripts/smoke.py dist "${{ matrix.name }}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: itb-${{ matrix.name }}
+          path: dist/*
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true

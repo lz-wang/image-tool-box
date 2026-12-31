@@ -1,0 +1,13 @@
+[package]
+name = "webp-compat"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+image-webp = "=0.2.5"
+tempfile = { version = "=3.27.0", default-features = false }
+legacy = { package = "image-webp", path = "vendor/image-webp-0.2.5" }
+sha2 = "=0.11.3"
+png = "=0.18.1"
+same-file = "=1.0.6"

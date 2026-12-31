@@ -17,20 +17,16 @@
 
 ## 实现边界
 
-- `itb` 使用 Go 和 `urfave/cli/v3`。模块名与 Go 版本以 [go.mod](go.mod) 为准。Go 主程序保持 `CGO_ENABLED=0`。原生压缩器和 ZXing reader 随主程序分发。条码生成只用 Go，运行时无需另装 ZXing、Python 或 uv。
-- CLI 和 HTTP 只将输入映射为领域 `Options`。归一化、校验与业务分派由领域包负责。HTTP 不得调用 CLI。
+- `itb` 使用 Rust 2024 和 clap。版本、最低工具链和依赖以 [Cargo.toml](Cargo.toml) 与 [Cargo.lock](Cargo.lock) 为准。编解码和条码均在进程内完成。运行时不依赖外部辅助程序。
+- CLI 和 HTTP 只将输入映射为领域 `Options`。归一化、校验与业务分派由领域模块负责。HTTP 不得调用 CLI。
 - 领域层拒绝输出与任一输入指向同一文件，包括等价路径、硬链接、符号链接和图片水印。显式原地修改必须用临时文件原子替换。适配器不得绕过检查。
 - HTTP 默认监听 `127.0.0.1`。`--no-auth` 仅用于回环开发。远程部署必须同时使用 `ITB_API_TOKEN` Bearer 认证和反向代理。
-- 保留 [bins/README.md](bins/README.md)，确保干净检出时 `//go:embed bins/**` 仍能匹配。平台二进制由 CI 注入，不入库。
-- 构建前阅读[原生工具构建指南](docs/agents/build-bins.md)。
+- 保留 [bins/README.md](bins/README.md) 作为旧目录说明。程序和发行包不使用 bins。构建前阅读[构建与打包](docs/agents/build-bins.md)。
 
 ## 验证与交付
 
-- `make go-check` 执行模块校验与 vet，别名为 `make check`。
-- `make go-test` 执行全包测试，别名为 `make test`。先核对 MinIO 测试环境。
-- 无需真实 MinIO 时用 `make test-unit`。它仍执行其他 CLI 端到端测试。
-- `make go-build` 只编译包。
-- 用 `make build` 在根目录生成带版本号的 `itb`。
+- `make check` 检查格式、Clippy 和发布脚本。`make test` 与 `make test-release` 分别运行调试和优化测试。
+- `make build` 在根目录生成 `itb`。`make test-integration` 运行本地 CLI、协议和 Skill 验证。真实存储另行在专用桶验证。
 - 脚本按 `schema_version` 判断版本。修改任何输出字段前评估兼容性，并在 [CHANGELOG](CHANGELOG.md) 记录。
 
 ## 文档

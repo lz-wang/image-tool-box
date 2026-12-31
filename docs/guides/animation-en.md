@@ -1,54 +1,47 @@
 # Animation processing
 
-[中文](animation.md) · [English](animation-en.md) · [README](../../README.en.md)
+## Keep animations or extract stills
 
-## Keep an animation or extract a still
+Multi-frame GIF, animated WebP and APNG retain animation by default. Use `resize`, `crop`, `rotate`, `convert`, `grayscale`, `watermark` or `compress`. Both `.png` and `.apng` produce APNG. Extract a still first from a single-frame GIF.
 
-Multi-frame GIF, animated WebP and APNG support `resize`, `crop`, `rotate`, `convert`, `grayscale`, `watermark`, `compress` and `compare`. The program detects animations from file content. APNG accepts `.png` or `.apng`. Standard transforms still reject single-frame GIFs. A watermark image must be a still JPEG, PNG or WebP.
-
-The program composites each patch on the canvas before it transforms the displayed frame. Use `.gif`, `.webp`, `.png` or `.apng` for animation output. A `.png` target produces APNG for animated input. Grayscale defaults to `<name>_grayscale.png`. To get a still image, specify `convert --frame` or use `animation extract`. The output must not refer to an input or watermark file. Only `compress --in-place` can replace the input.
-
-```bash
-itb inspect --strict --frames --format json input.gif
-itb resize --width 320 input.gif small.webp
-itb convert --lossless input.gif output.webp
-itb convert input.webp output.apng
-itb convert --frame 0 input.webp poster.jpg
-itb animation extract --time 150ms input.gif preview.png
-itb animation split input.gif frames/
-itb animation create --fps 12 --loop 0 frames/ new.webp
-itb animation speed --factor 2 input.gif fast.gif
-itb animation loop --loop 3 input.gif three.gif
-itb animation trim --start 1s --duration 3s input.webp clip.webp
-itb animation reverse input.png reversed.apng
-itb compress --format json input.webp smaller.webp
-itb compare --psnr input.webp smaller.webp
+```sh
+itb inspect clip.gif --strict --frames --json
+itb resize clip.gif --width 480 -o thumb.webp
+itb convert clip.gif --lossless -o clip.webp
+itb anim frame clip.gif --index 0 -o still.png
+itb anim frame clip.gif --at 150ms -o timed.jpg -q 100
 ```
+
+Use either `--index` or `--at`. Indices start at zero. Times include the start and exclude the end of one play. Select JPEG, PNG or WebP for the still. The example GIF has three frames of 100 ms each.
 
 ## Animation commands
 
-| Option | Default | Description |
-|---|---|---|
-| `extract --frame` or `--time` | Choose one | Select a displayed frame by zero-based index or time within one play. The interval includes its start and excludes its end. Output JPEG, PNG or WebP |
-| `split` | None | Write full frames to a new directory, starting at `frame-000000.png`. The directory must not exist |
-| `create --fps` | `10` | Read at least two equal-sized JPEG, PNG or WebP stills in filename order. Skip subdirectories. Use a positive rate up to 1000 fps that the output format can represent |
-| `create --loop` | `0` | Total plays. Zero means infinite playback. Split PNGs omit timing. Creation uses the specified constant rate |
-| `speed --factor` | Required | Positive playback multiplier. Use 2 for double speed or 0.5 for half speed |
-| `loop --loop` | Required | Set total plays from 0 through 65535 |
-| `trim --start` | `0s` | Start within one play |
-| `trim --duration` | Required | Specify a positive duration. The program clips boundary frames and stops at the end of one play |
-| `reverse` | None | Reverse the displayed frames and their durations. The temporary file uses approximately width × height × frame count × 4 bytes of disk space |
+```sh
+itb anim split clip.gif -o frames/ --json
+itb anim create frames/ --fps 12 --plays 0 -o built.webp
+itb anim speed clip.gif --factor 2 -o fast.gif
+itb anim loop clip.gif --plays 3 -o repeat.gif
+itb anim trim clip.gif --start 50ms --duration 100ms -o part.apng
+itb anim reverse clip.gif -o reversed.gif
+```
+
+- `split` requires a new directory. Composited frames start at `frame-000000.png`. Frames with few colors can use indexed PNG. Check the decoded RGBA values.
+- `create` sorts files by name in the top directory. Supply at least two JPEG, PNG or WebP stills with matching dimensions. `--fps` defaults to 10 and accepts values above 0 through 1,000. Creation resets the timeline.
+- `--plays` counts all plays including the first. Zero means continuous playback, the default for `create`. The maximum is 65,535. `--factor` must be positive. Use 2 for double speed. Reversal reverses both frames and durations.
+- `trim` starts at 0s by default. `--duration` must be positive. Only overlapping time remains. Combine units ns, us, µs, ms, s, m and h as in `1s500ms`.
 
 ## Inspect, compress and compare
 
-- `inspect --full-decode` checks all frames. On success, `itb.inspect.v3` includes `frame_count`, `duration_ms`, `loop_count`, `canvas_width`, `canvas_height` and `variable_frame_rate` in `image`. Positive durations also give `average_fps`. Total plays include the first play. The program converts GIF repeat counts to total plays.
-- `--frames` enables full decoding and adds `frame_delays_ms` and `frames` to JSON. Each frame includes `index`, `x`, `y`, `width`, `height`, `delay_ms`, `blend` and `disposal`. The decoder checks a separate APNG poster and excludes it from the frame count. Add `--strict` to return a nonzero exit code on decode failure.
-- `compress` keeps the input format. `--quality` controls the GIF palette and lossy WebP quality. APNG ignores this option. It uses palette quantization for GIF, lossy encoding for WebP and lossless compression for APNG. The `itb.compress.v1` field `processor` reports `animation-gif`, `animation-webp` or `animation-apng`. For 16-bit APNG or no size reduction, the program retains the original bytes after a full check and reports `animation-original`.
-- `compare` requires two animations with identical canvas dimensions, play counts, frame counts and frame durations. PSNR pools squared errors and active sample counts across frames. SSIM and MS-SSIM use the arithmetic mean of frame scores. The per-frame size and alpha rules still apply.
+```sh
+itb compress clip.gif -o compact.gif --json
+itb inspect compact.gif --strict --full-decode --json
+itb compare clip.gif clip.webp --metrics psnr --json
+```
 
-## Precision and resource limits
+Animation reports use `itb.anim.<operation>.v1`. Compression retains the format. For 16-bit APNG or no size savings, compression copies the original bytes and sets `preserved_original=true`. Compare animations with identical canvas dimensions, frame counts, durations and play counts. Do not compare stills with animations.
 
-- Animation processing uses an RGBA canvas with 8 bits per channel. Transforms can discard higher precision and metadata. APNG and lossless WebP update only changed areas. Select `--lossless` for lossless WebP output from `convert` or `grayscale`. Lossy WebP stores raw alpha, which can increase file size.
-- GIF stores up to 255 opaque colors and one transparent index. Pixels with alpha below 128 become transparent. GIF and WebP round cumulative time to 10 ms and 1 ms respectively. Encoding fails if a positive frame duration rounds to zero. GIF permits at most 655.35 seconds per frame.
-- Each sequence allows 10,000 frames, 500 million cumulative canvas pixels and one hour per play. The animation file limit is 256 MiB. The default working budget is 512 MiB. Estimates include compressed data and canvas buffers. They do not cap total process memory. HTTP upload, size, concurrency and timeout limits also apply.
-- The CLI provides the `animation` command group and `compare`. Existing HTTP image endpoints share animation processing. See [HTTP API](api.md).
+## Precision and limits
+
+GIF uses binary transparency. Alpha below 128 becomes transparent. GIF and WebP round durations to 10 ms and 1 ms respectively. APNG uses fractions. A positive duration that rounds to zero fails. Animated WebP rejects `--legacy-compatible`.
+
+Each input allows 256 MiB, 10,000 frames, one hour per play and 500 million cumulative canvas pixels. The working set allows 512 MiB at 24 bytes per canvas pixel. Reserve about 4 × width × height × frame count bytes of temporary storage per sequence. Processing and verification can retain three sequences plus snapshots and outputs.

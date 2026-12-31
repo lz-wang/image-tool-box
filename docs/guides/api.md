@@ -1,15 +1,15 @@
 # HTTP API
 
 `itb serve` exposes a trusted, versioned image-processing API at `/api/v1`.
-It is not a remote shell: S3 management, workflows, user management, queues, and WebUI endpoints are intentionally absent.
+The service has no S3, sequence editing, quality comparison or user management endpoints.
 
-All image operations require `Authorization: Bearer $ITB_API_TOKEN`. `GET /api/v1/health` does not require authentication and returns `{"status":"ok"}`.
+With authentication enabled, all image operations require `Authorization: Bearer $ITB_API_TOKEN`. `GET /api/v1/health` does not require authentication and returns `{"status":"ok"}`.
 
-Every operation uses `multipart/form-data`. `input` is the required source image file except for barcode generation, which accepts scalar fields only. Except for the transport-only `convert` and `grayscale` field `to`, operation option names match the corresponding CLI long flag. Image-transforming endpoints stream binary downloads with `Content-Disposition`, `X-ITB-Input-Size`, `X-ITB-Output-Size`, and `X-ITB-Operation` headers. `inspect` and barcode decoding return JSON.
+Use `multipart/form-data` for each POST. The table below defines the fields. HTTP v1 retains `percent`, `mode`, `frame`, `color` and `symbology` after the CLI changes in v0.13.0. Do not substitute CLI flags. Image downloads include `Content-Disposition`, `X-ITB-Input-Size`, `X-ITB-Output-Size` and `X-ITB-Operation`. Inspection and barcode decoding return JSON.
 
-Scalar fields are limited to 4 KiB (16 KiB for `text`); an oversized field is rejected with `413 payload_too_large`. Uploaded files are stored under server-generated temporary names — client filenames are only used for download names — so identical filenames for `input` and `image` never collide.
+Each scalar field allows 4 KiB, except `text`, which allows 16 KiB. Larger fields return `413 payload_too_large`. The server assigns temporary filenames independently of client filenames.
 
-Field types are part of the multipart contract. `input` must be a file upload. Only `watermark` additionally allows uploaded `image` and `font` files; every other option is scalar. For example, `levels=@payload.txt`, a file-valued `quality`/`background`/`dither`/`to`, or a scalar `input`/watermark `image`/`font` returns `400 invalid_argument`. Wrong types are never treated as omitted options. Barcode generation accepts no file fields. Duplicate/unknown field rejection and request/field size limits still apply.
+Send `input` as a file except for barcode generation, which accepts only scalar fields. Only `watermark` accepts additional file fields `image` and `font`. All other fields must be scalar. Wrong types return `400 invalid_argument`. Never send server paths, CLI output options or in-place flags.
 
 ## Operations
 
@@ -26,42 +26,42 @@ Field types are part of the multipart contract. `input` must be a file upload. O
 | `POST /api/v1/barcode/generate` | `symbology`, `data`, `error-correction`, `module-size`, `border`, `module-width`, `module-height`, `no-draw-text` (no file upload) |
 | `POST /api/v1/barcode/decode` | `input`, optional comma-separated `symbology` |
 
-`inspect` never requires a decodable image: with `strict` unset (or `false`) it returns file metadata plus an `error` object for undecodable inputs; with `strict=true` decoding failures return `400`.
+With `strict` absent or false, inspection can return HTTP 200 with `error` or `warnings`. Use `strict=true` for validation. Set `detail=false` or `no-detail=true` to omit detail. An opaque RGB image reports no alpha channel.
 
 `full-decode=true` decodes the entire image, including every frame of a GIF, animated WebP or APNG.
 The `itb.inspect.v3` response reports `image.frame_count` for these formats only after all frames pass.
 Check `image.animation_known` before using `image.animated`. The response omits `image.full_decode_ok` if the decoder did not run.
 With `strict=true`, a decoding failure returns HTTP 400. Otherwise, a full decode failure produces `warnings` and `image.full_decode_ok=false`.
 
-`width`, `height`, `quality`, `space`, and `font-size` are integers. The watermark `angle` is an integer; the rotate `angle` is a floating-point number. `opacity`, `margin`, and `scale` are floating-point numbers. Boolean fields accept the standard Go boolean forms, including `true`, `false`, `1`, and `0`.
+For resize, send integer `width` and `height` or a percentage such as `percent=50%`. For crop, send percentages such as `width=47%`. Use integers for quality, watermark angle, space and font size. Rotation angle, opacity, margin and scale support decimals. Use `true`, `false`, `1` or `0` for booleans.
 
-For `resize`, `filter` accepts `nearest`, `linear`, `mitchell`, `catmullrom`, or `lanczos`. If omitted, `lanczos` is used. `mitchell` is the Mitchell-Netravali cubic filter — smoother output with less ringing than Catmull-Rom.
+For `resize`, `filter` accepts `nearest`, `linear`, `mitchell`, `catmullrom` or `lanczos`. The default is `lanczos`. Choose `mode=fit`, `fill` or `stretch` for two dimensions.
 
 ### Animations
 
-`resize`, `crop`, `rotate`, `convert`, `grayscale`, `watermark` and `compress` process multi-frame GIF, animated WebP and APNG. For animated `convert` and `grayscale` output, specify `to=gif`, `webp`, `apng` or `png`. Both PNG targets produce APNG. To obtain a still, use `convert` with a zero-based `frame` and a still target. For example, `frame=0` and `to=jpeg` select the first displayed frame. Single-frame GIFs and animated watermark images return `415 unsupported_format` on transforms.
+`resize`, `crop`, `rotate`, `convert`, `grayscale`, `watermark` and `compress` process multi-frame GIF, animated WebP and APNG. For animated conversion or grayscale, use `to=gif`, `webp`, `apng` or `png`. Both PNG targets produce APNG. For a still, send a zero-based `frame` and a still target to `convert`. For example, `frame=0` and `to=jpeg` select the first displayed frame. An animated logo or single-frame GIF can fail with `415 unsupported_format`.
 
-For `inspect`, `frames=true` enables full decoding and adds frame timing, positions, blend and disposal information. Animation limits apply before canvas allocation. Over-budget requests return `413 image_too_large`. See [Animation processing](animation-en.md) for limits, rounding and compression behavior. Sequence editing and quality comparison are CLI-only.
+For inspection, `frames=true` enables full decoding and adds frame timing, positions, blend and disposal information. See [animation processing](animation-en.md) for limits, rounding and compression behavior.
 
 ### Still images
 
-Transforms accept JPEG, PNG and WebP stills. HTTP `to` is transport-only: the adapter constructs a temporary output path with that extension, and the convert domain layer derives its target format solely from that output path. All transforms apply JPEG EXIF orientation to pixels. They ignore WebP orientation metadata. Size admission and plan derivation run on the post-rotation logical dimensions, matching the decoded image bounds. Alpha is preserved for PNG/WebP output in both lossy and lossless modes. `background` applies to JPEG output only: an invalid or non-opaque value (e.g. `#00000000`) is rejected with `400 invalid_argument` when converting to JPEG, and background values are ignored for other targets.
+Transforms accept JPEG, PNG and WebP stills. JPEG and WebP transforms apply EXIF orientation before geometric operations. File contents take precedence over misleading filenames. Same-format operations retain the case of a matching extension. Conversion requires a supported `to` field. A missing, empty or unsupported value returns `415 unsupported_format`. Use at most one leading dot. Use an opaque `background` for JPEG conversion. Other conversion targets ignore this field.
 
-`rotate` rotates by a floating-point `angle` in degrees: positive = counter-clockwise, negative = clockwise, range `(-360, 360)`, never `0`. Exact `90/180/270` are interpolation-free; arbitrary angles adjust the output canvas as needed (uncovered areas stay transparent for PNG/WebP and flatten onto white for JPEG). The planned output dimensions are admitted before allocation, so an angle that would expand a valid input beyond the limits returns `413 image_too_large`. The rotate working set (an NRGBA source copy plus the output canvas for arbitrary angles) is admitted against `--max-working-bytes` before allocation as well.
+Rotation uses degrees between −360 and 360, excluding zero and both endpoints. Positive angles rotate counterclockwise. Right angles require no resampling. Other angles can enlarge the canvas. PNG and WebP retain transparent corners. JPEG uses a white background. Inputs or outputs over the limits return `413 image_too_large`.
 
-Unknown fields, duplicate fields, and legacy `file`, `watermark`, or `options` fields return `400`; they are not silently ignored.
+Unknown fields, duplicate fields and legacy `file`, `watermark` or `options` fields return HTTP 400.
 
 ### Grayscale conversion
 
-An invalid grayscale `to` (e.g. `avif`) returns `400 invalid_argument`; unsupported input media still returns `415 unsupported_format`. Server-side upload/output storage errors and output encoding/close/commit failures return `500 internal_error` with a generic message. Grayscale's atomic file commit and the shared image save path preserve typed output errors for this distinction.
+An empty or omitted grayscale `to` selects PNG. Unsupported targets return `400 invalid_argument`. Unsupported input media return `415 unsupported_format`. Internal storage and encoding errors return `500 internal_error`.
 
-Omitted `levels` and `quality` use their domain defaults (256 and 90). Explicit `0` or an empty value for either field returns `400 invalid_argument`, matching the CLI's rejection of zero values. Direct domain callers can still use `Options{}` to request defaults.
+The defaults for `levels` and `quality` are 256 and 90 respectively. Zero or an empty value for either field returns `400 invalid_argument`.
 
-`grayscale` accepts stills and animations with JPEG EXIF normalization, keeps dimensions unchanged and returns opaque grayscale pixels. Defaults: `levels=256`, `dither=none`, `background=#FFFFFF`, `to=png`, `quality=90`, `lossless=false`. `levels` is an integer (`2`/`4`/`16`/`256`); `dither` is `none`, serpentine `fs`, or 4×4 Bayer `ordered`. Dithering requires fewer than 256 levels. Background is composited before luma conversion for **all** output formats and must be opaque. Unlike convert, grayscale does not preserve alpha.
+Grayscale preserves dimensions. It composites onto an opaque background before luma conversion. The default is white. Choose 2, 4, 16 or 256 levels. The default dither is `none`. For fewer than 256 levels, choose `fs` or `ordered` to enable dithering.
 
-For stills, `to` is transport-only (`png`/`jpg`/`jpeg`/`webp`); the domain derives encoding from the adapter's output path. Static PNG is single-channel Gray8 even with 2/4/16 levels; JPEG/WebP do not promise a single-channel file. Lossy encoding may alter the discrete levels. `quality` accepts 1–100, is ignored for PNG and controls effort for lossless WebP. `lossless=true` is accepted for PNG/WebP and rejected for JPEG. The attachment name defaults to `<name>_grayscale.png`. HTTP has no `format` field and returns existing structured HTTP errors.
+Still targets include `png`, `jpg`, `jpeg` and `webp`. Static PNG uses Gray8 at every level count. Lossy encoding can change the levels. Quality accepts 1–100. For lossless WebP, HTTP uses `quality` for encoder effort. JPEG rejects `lossless=true`. The default attachment name is `<name>_grayscale.png`.
 
-Before full decode, grayscale admits the logical dimensions and an estimated working set of `12*width*height` bytes plus `16*(width+2)` bytes for FS row buffers. This is a conservative admission estimate, not an exact process-memory ceiling. Exceeding `--max-working-bytes` returns `413 image_too_large`. Resize before dithering in a separate operation.
+The grayscale working estimate includes 12 bytes per pixel and 16 × (width + 2) bytes for FS row buffers. Animations require a separate canvas estimate.
 
 ```bash
 curl --fail-with-body -H "Authorization: Bearer $ITB_API_TOKEN" \
@@ -71,13 +71,13 @@ curl --fail-with-body -H "Authorization: Bearer $ITB_API_TOKEN" \
 
 ### Barcode generation and decoding
 
-Generation requires `symbology` and `data`; supported values are `qr`, `code128`, `code39`, `ean13` and `ean8`. Micro QR (`micro-qr`) and rMQR (`rmqr`) are decode-only. QR defaults are `error-correction=M` (L/M/Q/H), `module-size=10` pixels and `border=4` modules. Linear defaults are `module-width=2` pixels, `module-height=80` pixels and text enabled (`no-draw-text=false`), with ten-module horizontal quiet zones and 10 px vertical margins. All dimensions are integer pixels. Content restrictions and EAN checksum rules match the [CLI barcode contract](barcodes-en.md#barcode-generation-and-decoding).
+Generation requires `symbology` and `data`. Choose `qr`, `code128`, `code39`, `ean13` or `ean8`. Only decoding supports `micro-qr` and `rmqr`. See [barcode options and defaults](barcodes-en.md) for input restrictions, dimensions and checksums.
 
-Generation returns `image/png`, attachment `barcode.png`, `X-ITB-Operation: barcode.generate`, `X-ITB-Barcode-Symbology`, `X-ITB-Input-Size: 0` and `X-ITB-Output-Size`. There are no HTTP `output`, `force` or `format` fields. It calls the domain `GeneratePlan`, admits output dimensions, pixel count and `WorkingBytes` before rendering, and removes the per-request temporary file after responding. The plan includes the complete fixed-font text with 10 px margins on each side; long compact linear codes may therefore be wider when text is enabled. Admission uses that full width.
+Generation returns the PNG attachment `barcode.png`. Headers include `X-ITB-Operation: barcode.generate`, `X-ITB-Barcode-Symbology`, `X-ITB-Input-Size: 0` and `X-ITB-Output-Size`. The service checks the planned size before rendering.
 
-Decoding accepts static JPEG/PNG/WebP, with JPEG EXIF Orientation normalized and alpha composited onto white. Omitted `symbology` searches all seven formats; e.g. `qr,micro-qr,rmqr` restricts the search. The `itb.barcode.decode.v1` JSON contains `input{path,width,height}` and `codes[]{text,symbology,points}`. `input.path` is the sanitized client filename, never a server path. Points are four pixel coordinates in top-left, top-right, bottom-right, bottom-left order in the normalized image. Multiple results and identical text at different positions are preserved. **No detected codes returns HTTP 200 with `codes: []`.** Invalid formats/parameters fail with 400, unsupported image formats with 415, and unavailable or failed native readers with 500 `internal_error`.
+Decoding accepts static JPEG, PNG and WebP. It normalizes orientation and composites on white. The default search includes all seven formats. Restrict it with `symbology=qr,micro-qr,rmqr`, for example. The `itb.barcode.decode.v1` response contains `input` and `codes`. The input path is the sanitized client filename. Each code includes `text`, `symbology` and four clockwise `points`. Multiple positions can have the same text. No detection returns HTTP 200 with `codes: []`.
 
-Both endpoints use the existing token authentication, concurrency, timeout and multipart limits. Decode input dimensions and working memory (decoded image, Gray8, protocol and native scratch estimate) are admitted before full decode or pixel allocation; domain limits additionally cap inputs at 64 Mi pixels and 32768 px per dimension. Limit failures return 413 `image_too_large`. The native process follows request cancellation/deadlines.
+The HTTP limits apply to both operations. Decoding also limits inputs to 67,108,864 pixels and 32,768 pixels per dimension. Limit failures return `413 image_too_large`.
 
 ```bash
 curl -H "Authorization: Bearer $ITB_API_TOKEN" \
@@ -131,26 +131,26 @@ curl -H "Authorization: Bearer $ITB_API_TOKEN" \
 
 ## Errors and limits
 
-Errors use one stable JSON shape:
+Error responses use this JSON structure.
 
 ```json
 {
   "error": {
     "code": "invalid_argument",
-    "message": "quality must be between 1 and 100"
+    "message": "invalid image or multipart parameters"
   }
 }
 ```
 
 Codes are `invalid_argument`, `missing_input`, `unsupported_format`, `payload_too_large`, `image_too_large`, `unauthorized`, `busy`, `timeout`, `not_found`, `method_not_allowed`, and `internal_error`. Router-level errors (unknown routes, wrong methods) use the same JSON shape.
 
-The default limits are a 64 MiB multipart request, 50,000,000 pixels, a 16,384 px maximum dimension, a 512 MiB intermediate-canvas working set, two concurrent image operations, and a two-minute operation timeout. `413` indicates request or image limits, `429` indicates all operation slots are busy, and `504` indicates a timeout.
+The defaults allow 64 MiB per request, 50 million pixels per image and 16,384 pixels per side. The estimated working set defaults to 512 MiB per operation. Two operations can run concurrently. The default timeout is two minutes.
 
-Limits apply to uploaded images and planned output dimensions where applicable: `--max-pixels` / `--max-dimension` gate the input image, the resolved resize target (including `percent` upscales and single-side `fit` outputs), the planned rotate output (arbitrary angles can grow the canvas), and the final output. Uploaded watermark images (`image` on `watermark`) are also subject to the image limits, including the scaled watermark target derived from `scale`.
+HTTP 413 signals a request or image limit. HTTP 429 means all slots are busy. HTTP 504 signals a timeout. Processing can retain a slot until cancellation completes. Downloads also retain their slots until completion or disconnect.
 
-`--max-working-bytes` bounds the intermediate canvases a single operation may allocate (watermark text mark canvas, repeat tiling/rotation canvases, scaled watermark logos, and the rotate working set — for arbitrary angles an NRGBA source copy plus the rotated output canvas, while orthogonal rotations account for the output canvas only) as a conservative RGBA upper estimate before any allocation happens.
+The service checks inputs, planned outputs and watermark dimensions. `--max-working-bytes` controls admission estimates for each operation. It does not cap total process memory.
 
-Configure these when starting the service:
+### Example server configuration
 
 ```bash
 itb serve \

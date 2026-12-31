@@ -1,18 +1,16 @@
 name: Release
 
+# Local releases own tag pushes. Dispatch this fallback from main only.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to build and publish, for example v1.0.0
+        description: Existing release tag on main, for example v0.13.0
         required: true
         type: string
 
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release-${{ inputs.tag }}
   cancel-in-progress: false
 
 permissions:
@@ -20,666 +18,137 @@ permissions:
 
 jobs:
   prepare:
-    name: Validate release
+    name: Validate the tag and Cargo version
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.release.outputs.tag }}
       revision: ${{ steps.release.outputs.revision }}
       version: ${{ steps.release.outputs.version }}
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ inputs.tag || github.ref_name }}
-
-      - name: Validate tag and project
-        id: release
+          fetch-depth: 0
+          persist-credentials: false
+      - id: release
         env:
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ inputs.tag }}
         shell: bash
         run: |
-          set -euo pipefail
-          tag="$RELEASE_TAG"
-          revision="$(git rev-parse HEAD)"
-          if [[ "$GITHUB_EVENT_NAME" == push && "$revision" != "$GITHUB_SHA" ]]; then
-            echo "Error: the release tag moved after the push."
-            exit 2
-          fi
-
-          if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Error: release tag must match vX.Y.Z: ${tag}"
-            exit 2
-          fi
-          if [[ ! -f go.mod || ! -f main.go ]]; then
-            echo "Error: project implementation manifests are missing"
-            exit 2
-          fi
-
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected vX.Y.Z"; exit 2; }
+          revision="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
+          git merge-base --is-ancestor "$revision" "$GITHUB_SHA"
+          version="$(git show "$revision:Cargo.toml" | python3 -c 'import sys,tomllib; print(tomllib.load(sys.stdin.buffer)["package"]["version"])')"
+          test "v$version" = "$TAG"
           {
-            echo "revision=${revision}"
-            echo "tag=${tag}"
-            echo "version=${tag#v}"
-          } >> "${GITHUB_OUTPUT}"
-
-      - name: Validate Homebrew publishing credential
+            echo "revision=$revision"
+            echo "tag=$TAG"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+      - name: Require the Homebrew credential
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        shell: bash
-        run: |
-          if [[ -z "${HOMEBREW_TAP_TOKEN}" ]]; then
-            echo "Error: HOMEBREW_TAP_TOKEN is required to publish Formula/itb.rb."
-            exit 2
-          fi
-
-  test:
-    name: Release checks
-    needs: prepare
-    runs-on: ubuntu-24.04
-
-    env:
-      ITB_TEST_MINIO_ENDPOINT: http://127.0.0.1:9000
-      ITB_TEST_MINIO_ACCESS_KEY: minioadmin
-      ITB_TEST_MINIO_SECRET_KEY: minioadmin
-      # strict 模式：MinIO 起不来时集成测试必须失败，不能悄悄 skip
-      ITB_REQUIRE_MINIO: "1"
-
-    steps:
-      - name: Checkout release source
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.prepare.outputs.revision }}
-
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
-
-      # 官方镜像已不可拉取；保持同一个 release，从固定源码构建测试服务。
-      - name: Start MinIO
-        run: bash scripts/start-ci-minio.sh
-
-      - name: Run unit checks
-        run: |
-          make check
-          GOFLAGS=-count=1 make test-unit
-
-      # Releases before v0.11.2 lack the dedicated test targets and OUTPUT override.
-      - name: Run MinIO domain integration tests
-        run: |
-          if grep -q '^test-minio:' Makefile; then
-            make test-minio
-          else
-            go test -count=1 ./internal/s3 -run '^TestMinIOIntegration$' -v
-          fi
-
-      - name: Run MinIO CLI end-to-end tests
-        run: |
-          if grep -q '^test-minio-cli:' Makefile; then
-            make test-minio-cli
-          else
-            go test -count=1 ./internal/s3 -run '^TestMinIOCLIE2E$' -v
-          fi
-
-      - name: Stop MinIO
-        if: always()
-        run: |
-          if [[ -f "$RUNNER_TEMP/itb-minio/server.pid" ]]; then
-            read -r minio_pid < "$RUNNER_TEMP/itb-minio/server.pid"
-            kill "$minio_pid" || true
-          fi
+        run: test -n "$HOMEBREW_TAP_TOKEN"
 
   build:
-    name: ${{ matrix.target.name }}
-    needs: [prepare, test]
-    runs-on: ${{ matrix.target.runs_on }}
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - name: macos-amd64
-            runs_on: macos-15-intel
-            goos: darwin
-            goarch: amd64
-            bins_dir: bins/macos-amd64
-            exe_suffix: ""
-            cmake_extra_args: -DCMAKE_OSX_ARCHITECTURES=x86_64
-          - name: macos-arm64
-            runs_on: macos-15
-            goos: darwin
-            goarch: arm64
-            bins_dir: bins/macos-arm64
-            exe_suffix: ""
-            cmake_extra_args: -DCMAKE_OSX_ARCHITECTURES=arm64
-          - name: linux-amd64
-            runs_on: ubuntu-24.04
-            goos: linux
-            goarch: amd64
-            bins_dir: bins/linux-amd64
-            exe_suffix: ""
-            cmake_extra_args: ""
-          - name: linux-arm64
-            runs_on: ubuntu-24.04-arm
-            goos: linux
-            goarch: arm64
-            bins_dir: bins/linux-arm64
-            exe_suffix: ""
-            cmake_extra_args: ""
-          - name: windows-amd64
-            runs_on: windows-2025
-            goos: windows
-            goarch: amd64
-            bins_dir: bins/windows-amd64
-            exe_suffix: .exe
-            cmake_extra_args: ""
-          - name: windows-arm64
-            runs_on: windows-11-arm
-            goos: windows
-            goarch: arm64
-            bins_dir: bins/windows-arm64
-            exe_suffix: .exe
-            cmake_extra_args: ""
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.prepare.outputs.revision }}
-
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
-
-      - name: Setup Rust
-        if: runner.os != 'Linux'
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Build bundled compression binaries (Linux)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: make bins GOARCH=${{ matrix.target.goarch }}
-
-      - name: Install build dependencies (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          brew update
-          brew install nasm
-
-      - name: Install build dependencies (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (Get-Command cmake -ErrorAction SilentlyContinue) {
-            Write-Host "Using preinstalled CMake:"
-            cmake --version
-          } else {
-            choco install -y cmake
-          }
-
-          if (Get-Command nasm -ErrorAction SilentlyContinue) {
-            Write-Host "Using preinstalled NASM:"
-            nasm -v
-          } else {
-            choco install -y nasm
-          }
-
-      - name: Build bundled native binaries (macOS)
-        if: runner.os == 'macOS'
-        shell: bash
-        # pngquant statically links lcms2/libpng/zlib; oxipng links only macOS
-        # system libraries. scripts/verify-macos-deps.sh enforces the policy.
-        run: ./scripts/build-macos-bins.sh "${{ matrix.target.goarch }}" "${{ matrix.target.bins_dir }}"
-
-      - name: Build pngquant and oxipng (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $binsDir = "${{ matrix.target.bins_dir }}"
-          New-Item -ItemType Directory -Force -Path $binsDir | Out-Null
-
-          $pngquantDir = Join-Path $env:RUNNER_TEMP "pngquant"
-          if (Test-Path $pngquantDir) { Remove-Item -Recurse -Force $pngquantDir }
-          git clone --depth 1 --branch 3.0.3 --recursive https://github.com/kornelski/pngquant.git $pngquantDir
-          $pngquantArgs = @("build", "--manifest-path", (Join-Path $pngquantDir "Cargo.toml"), "--release")
-          if (Test-Path (Join-Path $pngquantDir "Cargo.lock")) { $pngquantArgs += "--locked" }
-          cargo @pngquantArgs
-          Copy-Item (Join-Path $pngquantDir "target\release\pngquant.exe") (Join-Path $binsDir "pngquant.exe")
-
-          $oxipngDir = Join-Path $env:RUNNER_TEMP "oxipng"
-          if (Test-Path $oxipngDir) { Remove-Item -Recurse -Force $oxipngDir }
-          git clone --depth 1 --branch v10.1.0 https://github.com/oxipng/oxipng.git $oxipngDir
-          $oxipngArgs = @("build", "--manifest-path", (Join-Path $oxipngDir "Cargo.toml"), "--release")
-          if (Test-Path (Join-Path $oxipngDir "Cargo.lock")) { $oxipngArgs += "--locked" }
-          cargo @oxipngArgs
-          Copy-Item (Join-Path $oxipngDir "target\release\oxipng.exe") (Join-Path $binsDir "oxipng.exe")
-
-      - name: Build libjpeg-turbo static tools (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $binsDir = "${{ matrix.target.bins_dir }}"
-          $libjpegDir = Join-Path $env:RUNNER_TEMP "libjpeg-turbo"
-          $buildDir = Join-Path $libjpegDir "build"
-          $cmakeArch = if ("${{ matrix.target.goarch }}" -eq "arm64") { "ARM64" } else { "x64" }
-
-          if (Test-Path $libjpegDir) { Remove-Item -Recurse -Force $libjpegDir }
-          git clone --depth 1 --branch 3.1.3 https://github.com/libjpeg-turbo/libjpeg-turbo.git $libjpegDir
-
-          cmake -S $libjpegDir -B $buildDir -A $cmakeArch -DENABLE_SHARED=FALSE -DENABLE_STATIC=TRUE -DCMAKE_BUILD_TYPE=Release
-          cmake --build $buildDir --config Release --parallel
-
-          $candidates = @{
-            "cjpeg-static.exe" = @(
-              (Join-Path $buildDir "Release\cjpeg-static.exe"),
-              (Join-Path $buildDir "cjpeg-static.exe")
-            )
-            "djpeg-static.exe" = @(
-              (Join-Path $buildDir "Release\djpeg-static.exe"),
-              (Join-Path $buildDir "djpeg-static.exe")
-            )
-          }
-
-          foreach ($fileName in $candidates.Keys) {
-            $source = $null
-            foreach ($candidate in $candidates[$fileName]) {
-              if (Test-Path $candidate) {
-                $source = $candidate
-                break
-              }
-            }
-
-            if (-not $source) {
-              throw "Expected libjpeg-turbo artifact not found: $fileName"
-            }
-
-            Copy-Item $source (Join-Path $binsDir $fileName)
-          }
-
-      - name: Build ZXing reader (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $buildDir = Join-Path $env:RUNNER_TEMP "itb-zxing"
-          $cmakeArch = if ("${{ matrix.target.goarch }}" -eq "arm64") { "ARM64" } else { "x64" }
-          cmake -S native/zxing-reader -B $buildDir -A $cmakeArch
-          if ($LASTEXITCODE -ne 0) { throw "ZXing configuration failed" }
-          cmake --build $buildDir --config Release --parallel
-          if ($LASTEXITCODE -ne 0) { throw "ZXing build failed" }
-          cmake --install $buildDir --config Release --prefix "${{ matrix.target.bins_dir }}"
-          if ($LASTEXITCODE -ne 0) { throw "ZXing installation failed" }
-
-      - name: Verify required bundled binaries (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          test -x "${{ matrix.target.bins_dir }}/pngquant"
-          test -x "${{ matrix.target.bins_dir }}/oxipng"
-          test -x "${{ matrix.target.bins_dir }}/cjpeg-static"
-          test -x "${{ matrix.target.bins_dir }}/djpeg-static"
-          test -x "${{ matrix.target.bins_dir }}/zxing-reader"
-
-      - name: Verify required bundled binaries (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $binsDir = "${{ matrix.target.bins_dir }}"
-          $required = @(
-            "pngquant.exe",
-            "oxipng.exe",
-            "cjpeg-static.exe",
-            "djpeg-static.exe",
-            "zxing-reader.exe"
-          )
-
-          foreach ($fileName in $required) {
-            $path = Join-Path $binsDir $fileName
-            if (-not (Test-Path $path)) {
-              throw "Missing bundled binary: $path"
-            }
-          }
-
-      - name: Verify macOS native binary dependencies
-        if: runner.os == 'macOS'
-        shell: bash
-        # Mach-O architecture + dynamic-link policy: only /usr/lib and
-        # /System/Library may stay dynamic; catches Homebrew-linked artifacts
-        # even when the runner itself has the library installed.
-        run: ./scripts/verify-macos-deps.sh "${{ matrix.target.goarch }}" "${{ matrix.target.bins_dir }}"
-
-      - name: Build and test native barcode contracts (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        env:
-          ITB_REQUIRE_BARCODE_NATIVE: "1"
-          CGO_ENABLED: "0"
-        run: |
-          cmake -S native/zxing-test-writer -B "${RUNNER_TEMP}/itb-zxing-test" \
-            -DCMAKE_BUILD_TYPE=Release ${{ matrix.target.cmake_extra_args }}
-          cmake --build "${RUNNER_TEMP}/itb-zxing-test" --parallel
-          export ITB_TEST_ZXING_READER="${GITHUB_WORKSPACE}/${{ matrix.target.bins_dir }}/zxing-reader"
-          export ITB_TEST_ZXING_WRITER="${RUNNER_TEMP}/itb-zxing-test/zxing-test-writer"
-          if grep -q '^test-native:' Makefile; then
-            make test-native
-          else
-            go test -count=1 ./internal/barcode ./internal/cmd ./internal/httpapi -run '^(TestNative|TestBarcode|TestAtomicGeneration|TestConcurrentNoClobber|TestGenerateCreatesParentDirectories|TestGeneratedFileMode|TestGenerationCommitFailure|TestCode128)' -v
-          fi
-
-      - name: Build and test native barcode contracts (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          ITB_REQUIRE_BARCODE_NATIVE: "1"
-          CGO_ENABLED: "0"
-        run: |
-          $buildDir = Join-Path $env:RUNNER_TEMP "itb-zxing-test"
-          $cmakeArch = if ("${{ matrix.target.goarch }}" -eq "arm64") { "ARM64" } else { "x64" }
-          cmake -S native/zxing-test-writer -B $buildDir -A $cmakeArch
-          if ($LASTEXITCODE -ne 0) { throw "Test writer configuration failed" }
-          cmake --build $buildDir --config Release --parallel
-          if ($LASTEXITCODE -ne 0) { throw "Test writer build failed" }
-          $env:ITB_TEST_ZXING_READER = Join-Path $env:GITHUB_WORKSPACE "${{ matrix.target.bins_dir }}/zxing-reader.exe"
-          $env:ITB_TEST_ZXING_WRITER = Join-Path $buildDir "Release/zxing-test-writer.exe"
-          go test -count=1 ./internal/barcode ./internal/cmd ./internal/httpapi -run '^(TestNative|TestBarcode|TestAtomicGeneration|TestConcurrentNoClobber|TestGenerateCreatesParentDirectories|TestGeneratedFileMode|TestGenerationCommitFailure|TestCode128)' -v
-          if ($LASTEXITCODE -ne 0) { throw "Native barcode tests failed" }
-
-      - name: Verify Linux ABI contract
-        if: runner.os == 'Linux'
-        shell: bash
-        run: make verify-bins GOARCH=${{ matrix.target.goarch }}
-
-      - name: Build itb (Unix)
-        if: runner.os != 'Windows'
-        env:
-          GOOS: ${{ matrix.target.goos }}
-          GOARCH: ${{ matrix.target.goarch }}
-          CGO_ENABLED: "0"
-        run: |
-          output="dist/itb-${{ matrix.target.name }}/itb"
-          mkdir -p "$(dirname "$output")"
-          if grep -q '^OUTPUT ' Makefile; then
-            make build VERSION="${{ needs.prepare.outputs.tag }}" OUTPUT="$output"
-          else
-            go build -trimpath -ldflags "-s -w -X main.version=${{ needs.prepare.outputs.tag }}" -o "$output" .
-          fi
-
-      - name: Setup Node for Skill verification
-        if: matrix.target.name == 'linux-amd64'
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-
-      - name: Verify Skill against the release binary
-        if: matrix.target.name == 'linux-amd64'
-        env:
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-        run: |
-          # Manual reruns of tags before v0.12.1 predate the Skill check.
-          if printf '%s\n' v0.12.1 "$RELEASE_TAG" | sort -V -C; then
-            python3 scripts/verify-skill.py --tag "$RELEASE_TAG" --binary dist/itb-linux-amd64/itb
-          fi
-
-      - name: Verify macOS compression end-to-end
-        if: runner.os == 'macOS'
-        shell: bash
-        # Real PNG/JPEG pipelines through the compiled itb: extraction,
-        # persistent-cache reuse and the no-partial-output failure contract.
-        run: ./scripts/verify-macos-compress-e2e.sh "dist/itb-${{ matrix.target.name }}/itb"
-
-      - name: Test filesystem contracts (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: go test -count=1 ./internal/imageio
-
-      - name: Build itb (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          GOOS: ${{ matrix.target.goos }}
-          GOARCH: ${{ matrix.target.goarch }}
-          CGO_ENABLED: "0"
-        run: |
-          $distDir = Join-Path "dist" "itb-${{ matrix.target.name }}"
-          New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-          go build -trimpath -ldflags "-s -w -X main.version=${{ needs.prepare.outputs.tag }}" -o (Join-Path $distDir "itb.exe") .
-
-      - name: Verify Linux glibc 2.28 compression compatibility
-        if: runner.os == 'Linux'
-        shell: bash
-        run: ./scripts/verify-linux-compress-e2e.sh "${{ matrix.target.goarch }}" "dist/itb-${{ matrix.target.name }}/itb"
-
-      - name: Verify Windows persistent compression cache
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $workDir = Join-Path $env:RUNNER_TEMP "itb-compress-e2e-$([guid]::NewGuid())"
-          $cacheDir = Join-Path $env:RUNNER_TEMP "itb-cache-$([guid]::NewGuid())"
-          New-Item -ItemType Directory -Force -Path $workDir, $cacheDir | Out-Null
-          $env:LOCALAPPDATA = $cacheDir
-          go run ./scripts/generate-compress-fixtures.go $workDir
-          $itb = Join-Path "dist/itb-${{ matrix.target.name }}" "itb.exe"
-
-          $input = Join-Path $workDir "sample.png"
-          $output1 = Join-Path $workDir "output1.png"
-          $output2 = Join-Path $workDir "output2.png"
-          & $itb compress -q 80 $input $output1
-          if ($LASTEXITCODE -ne 0) { throw "First PNG compression failed" }
-          $before = @(Get-ChildItem (Join-Path $cacheDir "itb\bins") -Recurse -File | Select-Object FullName, Length, LastWriteTimeUtc)
-          $beforeDirectories = @(Get-ChildItem (Join-Path $cacheDir "itb\bins") -Recurse -Directory | Select-Object FullName, LastWriteTimeUtc)
-          if ($before.Count -ne 2) { throw "Expected two extracted PNG tools, got $($before.Count)" }
-
-          & $itb compress -q 80 $input $output2
-          if ($LASTEXITCODE -ne 0) { throw "Second PNG compression failed" }
-          $after = @(Get-ChildItem (Join-Path $cacheDir "itb\bins") -Recurse -File | Select-Object FullName, Length, LastWriteTimeUtc)
-          $afterDirectories = @(Get-ChildItem (Join-Path $cacheDir "itb\bins") -Recurse -Directory | Select-Object FullName, LastWriteTimeUtc)
-          if ((Compare-Object $before $after -Property FullName, Length, LastWriteTimeUtc) -or (Compare-Object $beforeDirectories $afterDirectories -Property FullName, LastWriteTimeUtc)) {
-            throw "Second process rewrote the persistent compression cache"
-          }
-
-      - name: Create archive (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          mkdir -p release-assets
-          archive_target="${{ matrix.target.name }}"
-          archive_target="${archive_target//-/_}"
-          archive="release-assets/itb_${{ needs.prepare.outputs.version }}_${archive_target}.tar.gz"
-          cp LICENSE LICENSE-THIRD-PARTY.md "dist/itb-${{ matrix.target.name }}/"
-          COPYFILE_DISABLE=1 tar -C dist -czf "${archive}" "itb-${{ matrix.target.name }}"
-          archive_name="$(basename "${archive}")"
-          (
-            cd release-assets
-            if command -v sha256sum >/dev/null 2>&1; then
-              sha256sum "${archive_name}" > "${archive_name}.sha256"
-            else
-              shasum -a 256 "${archive_name}" > "${archive_name}.sha256"
-            fi
-          )
-
-      - name: Test the packaged binary (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        env:
-          TARGET: ${{ matrix.target.name }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-        run: |
-          set -euo pipefail
-          work="$(mktemp -d)"
-          tar -xzf "release-assets/itb_${TAG#v}_${TARGET//-/_}.tar.gz" -C "$work"
-          for file in itb LICENSE LICENSE-THIRD-PARTY.md; do
-            cmp "dist/itb-$TARGET/$file" "$work/itb-$TARGET/$file"
-          done
-          version="$("$work/itb-$TARGET/itb" version)"
-          test "$version" = "itb version $TAG"
-
-      - name: Create archive (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $releaseDir = "release-assets"
-          New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
-          $archiveTarget = "${{ matrix.target.name }}".Replace("-", "_")
-          $archive = "release-assets/itb_${{ needs.prepare.outputs.version }}_$archiveTarget.zip"
-          Copy-Item -Path LICENSE, LICENSE-THIRD-PARTY.md -Destination "dist/itb-${{ matrix.target.name }}/"
-          Compress-Archive -Path "dist/itb-${{ matrix.target.name }}/*" -DestinationPath $archive
-          $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower()
-          $checksum = "$hash  $(Split-Path -Leaf $archive)`n"
-          [System.IO.File]::WriteAllText("$archive.sha256", $checksum, [System.Text.UTF8Encoding]::new($false))
-
-      - name: Test the packaged binary (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          TARGET: ${{ matrix.target.name }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-        run: |
-          $work = Join-Path $env:RUNNER_TEMP "itb-archive"
-          $target = $env:TARGET.Replace("-", "_")
-          Expand-Archive -LiteralPath "release-assets/itb_$($env:TAG.Substring(1))_$target.zip" -DestinationPath $work
-          foreach ($file in "itb.exe", "LICENSE", "LICENSE-THIRD-PARTY.md") {
-            $original = Get-FileHash "dist/itb-$env:TARGET/$file" -Algorithm SHA256
-            $packaged = Get-FileHash (Join-Path $work $file) -Algorithm SHA256
-            if ($original.Hash -ne $packaged.Hash) { throw "Archive differs for $file" }
-          }
-          $version = & (Join-Path $work "itb.exe") version
-          if ($LASTEXITCODE -ne 0 -or $version -ne "itb version $env:TAG") { throw "Unexpected itb version" }
-
-      - name: Upload packaged artifact
-        uses: actions/upload-artifact@v6
-        with:
-          name: release-${{ matrix.target.name }}
-          path: release-assets/*
-          if-no-files-found: error
+    needs: prepare
+    uses: ./.github/workflows/rust.yml
+    with:
+      revision: ${{ needs.prepare.outputs.revision }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      release: true
 
   publish:
-    name: Publish Release
+    name: Publish GitHub Release
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
-    runs-on: ubuntu-24.04
-    needs: [prepare, build]
-
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      REVISION: ${{ needs.prepare.outputs.revision }}
     steps:
-      - name: Checkout release source
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
         with:
-          ref: ${{ needs.prepare.outputs.revision }}
-
-      # Older tags lack the scripts that this workflow uses.
-      - name: Checkout the workflow scripts
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ github.workflow_sha }}
-          path: workflow
-          sparse-checkout: .github/scripts
-          persist-credentials: false
-
-      - name: Download packaged artifacts
-        uses: actions/download-artifact@v7
-        with:
-          path: release-assets
-          pattern: release-*
+          path: dist
+          pattern: itb-*
           merge-multiple: true
-
-      - name: Check the six archives and their checksums
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: python3 workflow/.github/scripts/release_assets.py release-assets "$VERSION"
-
-      - name: Extract release notes from CHANGELOG
+      - name: Check archives and confirm the tested revision
         shell: bash
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          set -euo pipefail
-
-          awk -v version="${VERSION}" '
-            index($0, "## [v" version "]") == 1 { found = 1; next }
-            found && /^## \[/ { exit }
-            found { print }
-            END { if (!found) exit 2 }
-          ' CHANGELOG.md > release-notes.md
-
-          if ! grep -q '[^[:space:]]' release-notes.md; then
-            echo "Error: CHANGELOG.md has no release notes for v${VERSION}"
-            exit 2
-          fi
-
-      - name: Verify that the tag still identifies the tested revision
-        env:
-          TAG: ${{ needs.prepare.outputs.tag }}
-          REVISION: ${{ needs.prepare.outputs.revision }}
-        run: |
+          python3 .github/scripts/release_assets.py dist "$VERSION"
           git fetch --no-tags origin "refs/tags/$TAG"
           test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$REVISION"
-
-      - name: Publish GitHub Release
+          git show "$REVISION:CHANGELOG.md" | awk -v version="$VERSION" '
+            index($0, "## [v" version "]") == 1 { found = 1; next }
+            found && /^## \[/ { found = 0 }
+            found { print }
+          ' > release-notes.md
+          grep -q '[^[:space:]]' release-notes.md
+      - name: Publish without replacing existing files
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          python3 workflow/.github/scripts/release_assets.py release-assets "$VERSION" \
-            --tag "$TAG" --notes-file release-notes.md
-
-      - name: Archive release files on WebDAV
+        run: python3 .github/scripts/release_assets.py dist "$VERSION" --tag "$TAG" --notes-file release-notes.md
+      - name: Archive the verified release on WebDAV
         continue-on-error: true
         env:
           WEBDAV_SERVER: ${{ secrets.WEBDAV_SERVER }}
           WEBDAV_USERNAME: ${{ secrets.WEBDAV_USERNAME }}
           WEBDAV_PASSWORD: ${{ secrets.WEBDAV_PASSWORD }}
           REMOTE_DIR: Shares/github/${{ github.repository }}/${{ needs.prepare.outputs.version }}
-        run: python3 workflow/.github/scripts/webdav.py "$REMOTE_DIR" release-assets/*
+        run: python3 .github/scripts/webdav.py "$REMOTE_DIR" dist/*
 
   homebrew:
     name: Publish Homebrew Formula
     needs: [prepare, publish]
-    outputs:
-      skipped: ${{ steps.release.outputs.publish == 'false' || steps.formula.outputs.publish == 'false' }}
     runs-on: ubuntu-24.04
+    outputs:
+      skipped: ${{ steps.latest.outputs.publish == 'false' || steps.formula.outputs.publish == 'false' }}
     concurrency:
       group: homebrew-tap
       cancel-in-progress: false
-
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - name: Check latest release
-        id: release
+        id: latest
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-        shell: bash
         run: |
-          set -euo pipefail
-
-          latest="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name')"
-          if [[ "${latest}" != "${TAG}" ]]; then
-            echo "Skip stale release: ${TAG}; latest is ${latest}."
-            echo "publish=false" >> "${GITHUB_OUTPUT}"
-            exit 0
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')"
+          if [[ "$latest" == "$TAG" ]]; then
+            echo publish=true >> "$GITHUB_OUTPUT"
+          else
+            echo publish=false >> "$GITHUB_OUTPUT"
           fi
-
-          echo "publish=true" >> "${GITHUB_OUTPUT}"
-
+      - uses: actions/checkout@v6
+        if: steps.latest.outputs.publish == 'true'
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+          persist-credentials: false
+      - name: Download and verify all release assets
+        if: steps.latest.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist
+          python3 .github/scripts/release_assets.py dist "$VERSION"
+          python3 tools/formula.py --dist dist --output "$RUNNER_TEMP/itb.rb"
       - name: Checkout Homebrew tap
-        if: steps.release.outputs.publish == 'true'
+        if: steps.latest.outputs.publish == 'true'
         uses: actions/checkout@v6
         with:
           repository: lz-wang/homebrew-tap
           ref: main
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: homebrew-tap
-
       - name: Prevent a Formula downgrade
-        if: steps.release.outputs.publish == 'true'
+        if: steps.latest.outputs.publish == 'true'
         id: formula
         shell: python
-        env:
-          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           import os
           from pathlib import Path
@@ -700,106 +169,22 @@ jobs:
                   print(f"Skip older release. The Formula already uses {current}.")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               print(f"publish={str(publish).lower()}", file=out)
-
-      - name: Verify Homebrew downloads against release checksums
-        if: steps.formula.outputs.publish == 'true'
-        id: sha
-        env:
-          TAG: ${{ needs.prepare.outputs.tag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          base="https://github.com/lz-wang/image-tool-box/releases/download/${TAG}"
-          version="${TAG#v}"
-          for target in macos_amd64 macos_arm64 linux_amd64 linux_arm64; do
-            file="itb_${version}_${target}.tar.gz"
-            sha="$(curl -fsSL "${base}/${file}" | sha256sum | cut -d' ' -f1)"
-            checksum="$(curl -fsSL "${base}/${file}.sha256")"
-            if [[ "$checksum" != "$sha  $file" ]]; then
-              echo "SHA-256 mismatch for ${file}."
-              exit 2
-            fi
-
-            echo "${target}=${sha}" >> "${GITHUB_OUTPUT}"
-          done
-
-      - name: Generate Formula
-        if: steps.formula.outputs.publish == 'true'
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-          MACOS_AMD64_SHA: ${{ steps.sha.outputs.macos_amd64 }}
-          MACOS_ARM64_SHA: ${{ steps.sha.outputs.macos_arm64 }}
-          LINUX_AMD64_SHA: ${{ steps.sha.outputs.linux_amd64 }}
-          LINUX_ARM64_SHA: ${{ steps.sha.outputs.linux_arm64 }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          cat > homebrew-tap/Formula/itb.rb <<RUBY
-          class Itb < Formula
-            desc "Image processing command-line toolbox"
-            homepage "https://github.com/lz-wang/image-tool-box"
-            license :cannot_represent
-
-            on_macos do
-              on_arm do
-                url "https://github.com/lz-wang/image-tool-box/releases/download/v${VERSION}/itb_${VERSION}_macos_arm64.tar.gz"
-                sha256 "${MACOS_ARM64_SHA}"
-              end
-
-              on_intel do
-                url "https://github.com/lz-wang/image-tool-box/releases/download/v${VERSION}/itb_${VERSION}_macos_amd64.tar.gz"
-                sha256 "${MACOS_AMD64_SHA}"
-              end
-            end
-
-            on_linux do
-              on_arm do
-                url "https://github.com/lz-wang/image-tool-box/releases/download/v${VERSION}/itb_${VERSION}_linux_arm64.tar.gz"
-                sha256 "${LINUX_ARM64_SHA}"
-              end
-
-              on_intel do
-                url "https://github.com/lz-wang/image-tool-box/releases/download/v${VERSION}/itb_${VERSION}_linux_amd64.tar.gz"
-                sha256 "${LINUX_AMD64_SHA}"
-              end
-            end
-
-            def install
-              bin.install "itb"
-            end
-
-            test do
-              assert_match "itb version v${VERSION}", shell_output("#{bin}/itb version")
-            end
-          end
-          RUBY
-
-      - name: Commit and push Formula
+      - name: Commit and push only the validated Formula
         if: steps.formula.outputs.publish == 'true'
         working-directory: homebrew-tap
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        shell: bash
         run: |
-          set -euo pipefail
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp "$RUNNER_TEMP/itb.rb" Formula/itb.rb
           git add Formula/itb.rb
           if git diff --cached --quiet -- Formula/itb.rb; then
-            echo "Formula/itb.rb is already up to date for ${VERSION}."
             exit 0
           fi
-
-          git commit -m "itb ${VERSION}"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "itb $VERSION"
           git push origin HEAD:main
 
   notify:
     name: Notify Release Result
-    needs: [prepare, test, build, publish, homebrew]
-    if: always()
+    needs: [prepare, build, publish, homebrew]
+    if: always() && github.ref == 'refs/heads/main'
     permissions:
       actions: read
       contents: read
@@ -807,11 +192,11 @@ jobs:
     with:
       phase: release
       version: ${{ needs.prepare.outputs.version }}
-      release_tag: ${{ needs.prepare.outputs.tag || inputs.tag || github.ref_name }}
+      release_tag: ${{ needs.prepare.outputs.tag || inputs.tag }}
       revision: ${{ needs.prepare.outputs.revision }}
       optional_skips: ${{ needs.homebrew.outputs.skipped == 'true' && 'Homebrew' || '' }}
       results: >-
-        {"校验":"${{ needs.prepare.result }}","测试":"${{ needs.test.result }}","构建":"${{ needs.build.result }}","发布":"${{ needs.publish.result }}","Homebrew":"${{ needs.homebrew.result == 'success' && needs.homebrew.outputs.skipped == 'true' && 'skipped' || needs.homebrew.result }}"}
+        {"校验":"${{ needs.prepare.result }}","Rust 检查与六平台构建":"${{ needs.build.result }}","发布":"${{ needs.publish.result }}","Homebrew":"${{ needs.homebrew.result == 'success' && needs.homebrew.outputs.skipped == 'true' && 'skipped' || needs.homebrew.result }}"}
     secrets:
       PUSHOVER_TOKEN: ${{ secrets.PUSHOVER_TOKEN }}
       PUSHOVER_USER: ${{ secrets.PUSHOVER_USER }}

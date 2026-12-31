@@ -3,133 +3,28 @@ name: Build Binaries
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-    paths-ignore:
-      - "**/*.md"
+    branches: [main]
+    paths-ignore: ["**/*.md"]
   pull_request:
-    paths-ignore:
-      - "**/*.md"
+    paths-ignore: ["**/*.md"]
 
 permissions:
   contents: read
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  checks:
-    name: Checks
-    outputs:
-      artifact: ${{ steps.artifact.outputs.artifact-id }}
-      version: ${{ steps.version.outputs.version }}
-    runs-on: ubuntu-24.04
-
-    env:
-      ITB_TEST_MINIO_ENDPOINT: http://127.0.0.1:9000
-      ITB_TEST_MINIO_ACCESS_KEY: minioadmin
-      ITB_TEST_MINIO_SECRET_KEY: minioadmin
-      # strict 模式：MinIO 起不来时集成测试必须失败，不能悄悄 skip
-      ITB_REQUIRE_MINIO: "1"
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Resolve development version
-        id: version
-        shell: bash
-        run: echo "version=dev-$(date +%Y%m%d)-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Setup Go
-        id: go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
-
-      - name: Cache Go hit
-        if: steps.go.outputs.cache-hit == 'true'
-        run: echo "Restored Go cache"
-
-      - name: Cache Go miss
-        if: steps.go.outputs.cache-hit != 'true'
-        run: echo "Go cache unavailable"
-
-      - name: Test CI scripts offline
-        run: python3 -B -m unittest discover -s .github/scripts
-
-      - run: make ci-install
-
-      - name: Restore MinIO tools
-        id: minio
-        continue-on-error: true
-        uses: ./.github/actions/tool-cache
-        with:
-          operation: restore
-          kind: minio
-          target: linux-amd64
-
-      - name: Cache MinIO hit
-        if: steps.minio.outputs.hit == 'true'
-        run: echo "Validated MinIO cache"
-
-      - name: Cache MinIO miss
-        if: steps.minio.outputs.hit != 'true'
-        run: echo "Building MinIO from source"
-
-      # 官方镜像已不可拉取；保持同一个 release，从固定源码构建测试服务。
-      - name: Start MinIO
-        env:
-          ITB_MINIO_CACHE_HIT: ${{ steps.minio.outputs.hit }}
-        run: bash scripts/start-ci-minio.sh
-
-      - name: Check modules and vet
-        run: make check
-
-      - name: Run unit checks with coverage
-        run: make coverage
-
-      - name: Run race tests
-        run: make test-race
-
-      # MinIO 集成/E2E 先于 Codecov 执行：功能正确性验证绝不依赖
-      # 第三方 coverage 服务的可用性。
-      - name: Run MinIO domain integration tests
-        run: make test-minio
-
-      - name: Run MinIO CLI end-to-end tests
-        run: make test-minio-cli
-
-      - name: Save MinIO tools
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.minio.outputs.hit != 'true'
-        continue-on-error: true
-        uses: ./.github/actions/tool-cache
-        with:
-          operation: save
-          kind: minio
-          target: linux-amd64
-
-      - name: Share backend coverage
-        id: artifact
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v6
-        continue-on-error: true
-        with:
-          name: coverage-backend-${{ github.run_attempt }}
-          path: coverage.out
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Stop MinIO
-        if: always()
-        run: |
-          if [[ -f "$RUNNER_TEMP/itb-minio/server.pid" ]]; then
-            read -r minio_pid < "$RUNNER_TEMP/itb-minio/server.pid"
-            kill "$minio_pid" || true
-          fi
+  build:
+    uses: ./.github/workflows/rust.yml
+    with:
+      revision: ${{ github.sha }}
 
   codecov:
-    name: Upload backend coverage
-    needs: checks
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.checks.outputs.artifact != ''
+    name: Upload Rust coverage
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.coverage != ''
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -144,18 +39,18 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
-          artifact-ids: ${{ needs.checks.outputs.artifact }}
+          artifact-ids: ${{ needs.build.outputs.coverage }}
           merge-multiple: true
-      - run: test -s coverage.out
+      - run: test -s coverage.lcov
       - name: Upload coverage to Codecov
         id: upload
         continue-on-error: true
         uses: codecov/codecov-action@v7
         with:
           use_oidc: true
-          files: coverage.out
-          flags: backend
-          name: backend
+          files: coverage.lcov
+          flags: rust
+          name: rust
           disable_search: true
           fail_ci_if_error: true
       - name: Record successful upload
@@ -163,475 +58,45 @@ jobs:
         if: steps.upload.outcome == 'success'
         run: echo "accepted=true" >> "$GITHUB_OUTPUT"
 
-  build:
-    name: ${{ matrix.target.name }}
-    needs: checks
-    runs-on: ${{ matrix.target.runs_on }}
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - name: macos-amd64
-            runs_on: macos-15-intel
-            goos: darwin
-            goarch: amd64
-            bins_dir: bins/macos-amd64
-            exe_suffix: ""
-            archive_ext: tar.gz
-            cmake_extra_args: -DCMAKE_OSX_ARCHITECTURES=x86_64
-          - name: macos-arm64
-            runs_on: macos-15
-            goos: darwin
-            goarch: arm64
-            bins_dir: bins/macos-arm64
-            exe_suffix: ""
-            archive_ext: tar.gz
-            cmake_extra_args: -DCMAKE_OSX_ARCHITECTURES=arm64
-          - name: linux-amd64
-            runs_on: ubuntu-24.04
-            goos: linux
-            goarch: amd64
-            bins_dir: bins/linux-amd64
-            exe_suffix: ""
-            archive_ext: tar.gz
-            cmake_extra_args: ""
-          - name: linux-arm64
-            runs_on: ubuntu-24.04-arm
-            goos: linux
-            goarch: arm64
-            bins_dir: bins/linux-arm64
-            exe_suffix: ""
-            archive_ext: tar.gz
-            cmake_extra_args: ""
-          - name: windows-amd64
-            runs_on: windows-2025
-            goos: windows
-            goarch: amd64
-            bins_dir: bins/windows-amd64
-            exe_suffix: .exe
-            archive_ext: zip
-            cmake_extra_args: ""
-          - name: windows-arm64
-            runs_on: windows-11-arm
-            goos: windows
-            goarch: arm64
-            bins_dir: bins/windows-arm64
-            exe_suffix: .exe
-            archive_ext: zip
-            cmake_extra_args: ""
-
+  archive:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    continue-on-error: true
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Setup Go
-        id: go
-        uses: actions/setup-go@v7
+      - uses: actions/checkout@v6
         with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
-
-      - name: Cache Go hit
-        if: steps.go.outputs.cache-hit == 'true'
-        run: echo "Restored Go cache"
-
-      - name: Cache Go miss
-        if: steps.go.outputs.cache-hit != 'true'
-        run: echo "Go cache unavailable"
-
-      - name: Setup Rust
-        if: runner.os != 'Linux'
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Restore Native tools
-        id: native
-        continue-on-error: true
-        uses: ./.github/actions/tool-cache
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
         with:
-          operation: restore
-          kind: native
-          target: ${{ matrix.target.name }}
-
-      - name: Cache Native hit
-        if: steps.native.outputs.hit == 'true'
-        run: echo "Validated Native cache"
-
-      - name: Cache Native miss
-        if: steps.native.outputs.hit != 'true'
-        run: echo "Building Native from source"
-
-      - name: Build bundled compression binaries (Linux)
-        if: runner.os == 'Linux' && steps.native.outputs.hit != 'true'
-        shell: bash
-        run: make bins GOARCH=${{ matrix.target.goarch }}
-
-      - name: Install build dependencies (macOS)
-        if: runner.os == 'macOS' && steps.native.outputs.hit != 'true'
+          path: dist
+          pattern: itb-*
+          merge-multiple: true
+      - name: Validate development archives
         run: |
-          brew update
-          brew install nasm
-
-      - name: Install build dependencies (Windows)
-        if: runner.os == 'Windows' && steps.native.outputs.hit != 'true'
-        shell: pwsh
-        run: |
-          if (Get-Command cmake -ErrorAction SilentlyContinue) {
-            Write-Host "Using preinstalled CMake:"
-            cmake --version
-          } else {
-            choco install -y cmake
-          }
-
-          if (Get-Command nasm -ErrorAction SilentlyContinue) {
-            Write-Host "Using preinstalled NASM:"
-            nasm -v
-          } else {
-            choco install -y nasm
-          }
-
-      - name: Build bundled native binaries (macOS)
-        if: runner.os == 'macOS' && steps.native.outputs.hit != 'true'
-        shell: bash
-        # pngquant statically links lcms2/libpng/zlib; oxipng links only macOS
-        # system libraries. scripts/verify-macos-deps.sh enforces the policy.
-        run: ./scripts/build-macos-bins.sh "${{ matrix.target.goarch }}" "${{ matrix.target.bins_dir }}"
-
-      - name: Build pngquant and oxipng (Windows)
-        if: runner.os == 'Windows' && steps.native.outputs.hit != 'true'
-        shell: pwsh
-        run: |
-          $binsDir = "${{ matrix.target.bins_dir }}"
-          New-Item -ItemType Directory -Force -Path $binsDir | Out-Null
-
-          $pngquantDir = Join-Path $env:RUNNER_TEMP "pngquant"
-          if (Test-Path $pngquantDir) { Remove-Item -Recurse -Force $pngquantDir }
-          git clone --depth 1 --branch 3.0.3 --recursive https://github.com/kornelski/pngquant.git $pngquantDir
-          if ((git -C $pngquantDir rev-parse HEAD) -ne "53a332a58f44357b6b41842a54d74aa1e245913d") { throw "Unexpected pngquant revision" }
-          $pngquantArgs = @("build", "--manifest-path", (Join-Path $pngquantDir "Cargo.toml"), "--release")
-          if (Test-Path (Join-Path $pngquantDir "Cargo.lock")) { $pngquantArgs += "--locked" }
-          cargo @pngquantArgs
-          Copy-Item (Join-Path $pngquantDir "target\release\pngquant.exe") (Join-Path $binsDir "pngquant.exe")
-
-          $oxipngDir = Join-Path $env:RUNNER_TEMP "oxipng"
-          if (Test-Path $oxipngDir) { Remove-Item -Recurse -Force $oxipngDir }
-          git clone --depth 1 --branch v10.1.0 https://github.com/oxipng/oxipng.git $oxipngDir
-          if ((git -C $oxipngDir rev-parse HEAD) -ne "d54e7c04ea58170167d95d9b2b2ec07571602fe2") { throw "Unexpected oxipng revision" }
-          $oxipngArgs = @("build", "--manifest-path", (Join-Path $oxipngDir "Cargo.toml"), "--release")
-          if (Test-Path (Join-Path $oxipngDir "Cargo.lock")) { $oxipngArgs += "--locked" }
-          cargo @oxipngArgs
-          Copy-Item (Join-Path $oxipngDir "target\release\oxipng.exe") (Join-Path $binsDir "oxipng.exe")
-
-      - name: Build libjpeg-turbo static tools (Windows)
-        if: runner.os == 'Windows' && steps.native.outputs.hit != 'true'
-        shell: pwsh
-        run: |
-          $binsDir = "${{ matrix.target.bins_dir }}"
-          $libjpegDir = Join-Path $env:RUNNER_TEMP "libjpeg-turbo"
-          $buildDir = Join-Path $libjpegDir "build"
-          $cmakeArch = if ("${{ matrix.target.goarch }}" -eq "arm64") { "ARM64" } else { "x64" }
-
-          if (Test-Path $libjpegDir) { Remove-Item -Recurse -Force $libjpegDir }
-          git clone --depth 1 --branch 3.1.3 https://github.com/libjpeg-turbo/libjpeg-turbo.git $libjpegDir
-          if ((git -C $libjpegDir rev-parse HEAD) -ne "af9c1c268520a29adf98cad5138dafe612b3d318") { throw "Unexpected libjpeg-turbo revision" }
-
-          cmake -S $libjpegDir -B $buildDir -A $cmakeArch -DENABLE_SHARED=FALSE -DENABLE_STATIC=TRUE -DCMAKE_BUILD_TYPE=Release
-          cmake --build $buildDir --config Release --parallel
-
-          $candidates = @{
-            "cjpeg-static.exe" = @(
-              (Join-Path $buildDir "Release\cjpeg-static.exe"),
-              (Join-Path $buildDir "cjpeg-static.exe")
-            )
-            "djpeg-static.exe" = @(
-              (Join-Path $buildDir "Release\djpeg-static.exe"),
-              (Join-Path $buildDir "djpeg-static.exe")
-            )
-          }
-
-          foreach ($fileName in $candidates.Keys) {
-            $source = $null
-            foreach ($candidate in $candidates[$fileName]) {
-              if (Test-Path $candidate) {
-                $source = $candidate
-                break
-              }
-            }
-
-            if (-not $source) {
-              throw "Expected libjpeg-turbo artifact not found: $fileName"
-            }
-
-            Copy-Item $source (Join-Path $binsDir $fileName)
-          }
-
-      - name: Build ZXing reader (Windows)
-        if: runner.os == 'Windows' && steps.native.outputs.hit != 'true'
-        shell: pwsh
-        run: |
-          $buildDir = Join-Path $env:RUNNER_TEMP "itb-zxing"
-          $cmakeArch = if ("${{ matrix.target.goarch }}" -eq "arm64") { "ARM64" } else { "x64" }
-          cmake -S native/zxing-reader -B $buildDir -A $cmakeArch
-          if ($LASTEXITCODE -ne 0) { throw "ZXing configuration failed" }
-          cmake --build $buildDir --config Release --parallel
-          if ($LASTEXITCODE -ne 0) { throw "ZXing build failed" }
-          cmake --install $buildDir --config Release --prefix "${{ matrix.target.bins_dir }}"
-          if ($LASTEXITCODE -ne 0) { throw "ZXing installation failed" }
-
-      - name: Verify required bundled binaries (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          test -x "${{ matrix.target.bins_dir }}/pngquant"
-          test -x "${{ matrix.target.bins_dir }}/oxipng"
-          test -x "${{ matrix.target.bins_dir }}/cjpeg-static"
-          test -x "${{ matrix.target.bins_dir }}/djpeg-static"
-          test -x "${{ matrix.target.bins_dir }}/zxing-reader"
-
-      - name: Verify required bundled binaries (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $binsDir = "${{ matrix.target.bins_dir }}"
-          $required = @(
-            "pngquant.exe",
-            "oxipng.exe",
-            "cjpeg-static.exe",
-            "djpeg-static.exe",
-            "zxing-reader.exe"
-          )
-
-          foreach ($fileName in $required) {
-            $path = Join-Path $binsDir $fileName
-            if (-not (Test-Path $path)) {
-              throw "Missing bundled binary: $path"
-            }
-          }
-
-      - name: Verify macOS native binary dependencies
-        if: runner.os == 'macOS'
-        shell: bash
-        # Mach-O architecture + dynamic-link policy: only /usr/lib and
-        # /System/Library may stay dynamic; catches Homebrew-linked artifacts
-        # even when the runner itself has the library installed.
-        run: ./scripts/verify-macos-deps.sh "${{ matrix.target.goarch }}" "${{ matrix.target.bins_dir }}"
-
-      - name: Restore Writer tools
-        id: writer
-        continue-on-error: true
-        uses: ./.github/actions/tool-cache
-        with:
-          operation: restore
-          kind: writer
-          target: ${{ matrix.target.name }}
-
-      - name: Cache Writer hit
-        if: steps.writer.outputs.hit == 'true'
-        run: echo "Validated Writer cache"
-
-      - name: Cache Writer miss
-        if: steps.writer.outputs.hit != 'true'
-        run: echo "Building Writer from source"
-
-      - name: Build ZXing test writer (Unix)
-        if: runner.os != 'Windows' && steps.writer.outputs.hit != 'true'
-        shell: bash
-        run: |
-          cmake -S native/zxing-test-writer -B "${RUNNER_TEMP}/itb-zxing-test" \
-            -DCMAKE_BUILD_TYPE=Release ${{ matrix.target.cmake_extra_args }}
-          cmake --build "${RUNNER_TEMP}/itb-zxing-test" --parallel
-
-      - name: Test native barcode contracts (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        env:
-          ITB_REQUIRE_BARCODE_NATIVE: "1"
-          CGO_ENABLED: "0"
-        run: |
-          export ITB_TEST_ZXING_READER="${GITHUB_WORKSPACE}/${{ matrix.target.bins_dir }}/zxing-reader"
-          export ITB_TEST_ZXING_WRITER="${RUNNER_TEMP}/itb-zxing-test/zxing-test-writer"
-          make test-native
-
-      - name: Build ZXing test writer (Windows)
-        if: runner.os == 'Windows' && steps.writer.outputs.hit != 'true'
-        shell: pwsh
-        run: |
-          $buildDir = Join-Path $env:RUNNER_TEMP "itb-zxing-test"
-          $cmakeArch = if ("${{ matrix.target.goarch }}" -eq "arm64") { "ARM64" } else { "x64" }
-          cmake -S native/zxing-test-writer -B $buildDir -A $cmakeArch
-          if ($LASTEXITCODE -ne 0) { throw "Test writer configuration failed" }
-          cmake --build $buildDir --config Release --parallel
-          if ($LASTEXITCODE -ne 0) { throw "Test writer build failed" }
-
-      - name: Test native barcode contracts (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          ITB_REQUIRE_BARCODE_NATIVE: "1"
-          CGO_ENABLED: "0"
-        run: |
-          $buildDir = Join-Path $env:RUNNER_TEMP "itb-zxing-test"
-          $env:ITB_TEST_ZXING_READER = Join-Path $env:GITHUB_WORKSPACE "${{ matrix.target.bins_dir }}/zxing-reader.exe"
-          $env:ITB_TEST_ZXING_WRITER = Join-Path $buildDir "Release/zxing-test-writer.exe"
-          go test -count=1 ./internal/barcode ./internal/cmd ./internal/httpapi -run '^(TestNative|TestBarcode|TestAtomicGeneration|TestConcurrentNoClobber|TestGenerateCreatesParentDirectories|TestGeneratedFileMode|TestGenerationCommitFailure|TestCode128)' -v
-          if ($LASTEXITCODE -ne 0) { throw "Native barcode tests failed" }
-
-      - name: Verify Linux ABI contract
-        if: runner.os == 'Linux'
-        shell: bash
-        run: make verify-bins GOARCH=${{ matrix.target.goarch }}
-
-      - name: Build itb (Unix)
-        if: runner.os != 'Windows'
-        env:
-          GOOS: ${{ matrix.target.goos }}
-          GOARCH: ${{ matrix.target.goarch }}
-          CGO_ENABLED: "0"
-        run: |
-          mkdir -p dist/${{ matrix.target.name }}
-          make build VERSION= OUTPUT=dist/${{ matrix.target.name }}/itb
-
-      - name: Verify macOS compression end-to-end
-        if: runner.os == 'macOS'
-        shell: bash
-        # Real PNG/JPEG pipelines through the compiled itb: extraction,
-        # persistent-cache reuse and the no-partial-output failure contract.
-        run: ./scripts/verify-macos-compress-e2e.sh "dist/${{ matrix.target.name }}/itb"
-
-      - name: Test filesystem contracts (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: go test -count=1 ./internal/imageio
-
-      - name: Build itb (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          GOOS: ${{ matrix.target.goos }}
-          GOARCH: ${{ matrix.target.goarch }}
-          CGO_ENABLED: "0"
-        run: |
-          $distDir = Join-Path "dist" "${{ matrix.target.name }}"
-          New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-          go build -trimpath -ldflags "-s -w" -o (Join-Path $distDir "itb.exe") .
-
-      - name: Verify Linux glibc 2.28 compression compatibility
-        if: runner.os == 'Linux'
-        shell: bash
-        run: ./scripts/verify-linux-compress-e2e.sh "${{ matrix.target.goarch }}" "dist/${{ matrix.target.name }}/itb"
-
-      - name: Verify Windows persistent compression cache
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $workDir = Join-Path $env:RUNNER_TEMP "itb-compress-e2e-$([guid]::NewGuid())"
-          $cacheDir = Join-Path $env:RUNNER_TEMP "itb-cache-$([guid]::NewGuid())"
-          New-Item -ItemType Directory -Force -Path $workDir, $cacheDir | Out-Null
-          $env:LOCALAPPDATA = $cacheDir
-          go run ./scripts/generate-compress-fixtures.go $workDir
-          $itb = Join-Path "dist/${{ matrix.target.name }}" "itb.exe"
-
-          $input = Join-Path $workDir "sample.png"
-          $output1 = Join-Path $workDir "output1.png"
-          $output2 = Join-Path $workDir "output2.png"
-          & $itb compress -q 80 $input $output1
-          if ($LASTEXITCODE -ne 0) { throw "First PNG compression failed" }
-          $before = @(Get-ChildItem (Join-Path $cacheDir "itb\bins") -Recurse -File | Select-Object FullName, Length, LastWriteTimeUtc)
-          $beforeDirectories = @(Get-ChildItem (Join-Path $cacheDir "itb\bins") -Recurse -Directory | Select-Object FullName, LastWriteTimeUtc)
-          if ($before.Count -ne 2) { throw "Expected two extracted PNG tools, got $($before.Count)" }
-
-          & $itb compress -q 80 $input $output2
-          if ($LASTEXITCODE -ne 0) { throw "Second PNG compression failed" }
-          $after = @(Get-ChildItem (Join-Path $cacheDir "itb\bins") -Recurse -File | Select-Object FullName, Length, LastWriteTimeUtc)
-          $afterDirectories = @(Get-ChildItem (Join-Path $cacheDir "itb\bins") -Recurse -Directory | Select-Object FullName, LastWriteTimeUtc)
-          if ((Compare-Object $before $after -Property FullName, Length, LastWriteTimeUtc) -or (Compare-Object $beforeDirectories $afterDirectories -Property FullName, LastWriteTimeUtc)) {
-            throw "Second process rewrote the persistent compression cache"
-          }
-
-      - name: Save Native tools
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.native.outputs.hit != 'true'
-        continue-on-error: true
-        uses: ./.github/actions/tool-cache
-        with:
-          operation: save
-          kind: native
-          target: ${{ matrix.target.name }}
-
-      - name: Save Writer tools
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.writer.outputs.hit != 'true'
-        continue-on-error: true
-        uses: ./.github/actions/tool-cache
-        with:
-          operation: save
-          kind: writer
-          target: ${{ matrix.target.name }}
-
-      - name: Resolve WebDAV archive target
-        id: archive
-        shell: bash
-        run: |
-          target="${{ matrix.target.name }}"
-          echo "target=${target//-/_}" >> "$GITHUB_OUTPUT"
-
-      - name: Package WebDAV archive (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          archive="release-assets/itb_${{ needs.checks.outputs.version }}_${{ steps.archive.outputs.target }}.tar.gz"
-          mkdir -p release-assets
-          cp LICENSE LICENSE-THIRD-PARTY.md "dist/${{ matrix.target.name }}/"
-          tar -C dist -czf "${archive}" "${{ matrix.target.name }}"
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "${archive}" > "${archive}.sha256"
-          else
-            shasum -a 256 "${archive}" > "${archive}.sha256"
-          fi
-
-      - name: Package WebDAV archive (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $archive = "release-assets/itb_${{ needs.checks.outputs.version }}_${{ steps.archive.outputs.target }}.zip"
-          New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
-          Copy-Item -Path LICENSE, LICENSE-THIRD-PARTY.md -Destination "dist/${{ matrix.target.name }}/"
-          Compress-Archive -Path "dist/${{ matrix.target.name }}/*" -DestinationPath $archive
-          $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower()
-          [System.IO.File]::WriteAllText("$archive.sha256", "$hash  $(Split-Path -Leaf $archive)`n", [System.Text.UTF8Encoding]::new($false))
-
-      - name: Upload archive and checksum to WebDAV
-        if: github.event_name != 'pull_request'
-        continue-on-error: true
-        shell: bash
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
+          python3 .github/scripts/release_assets.py dist "$version"
+      - name: Archive development builds on WebDAV
         env:
           WEBDAV_SERVER: ${{ secrets.WEBDAV_SERVER }}
           WEBDAV_USERNAME: ${{ secrets.WEBDAV_USERNAME }}
           WEBDAV_PASSWORD: ${{ secrets.WEBDAV_PASSWORD }}
-          REMOTE_DIR: Shares/github/${{ github.repository }}/${{ needs.checks.outputs.version }}
-          ARCHIVE: release-assets/itb_${{ needs.checks.outputs.version }}_${{ steps.archive.outputs.target }}.${{ matrix.target.archive_ext }}
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/scripts/webdav.py "$REMOTE_DIR" "$ARCHIVE" "$ARCHIVE.sha256"
-
-      - name: Upload binary artifact
-        uses: actions/upload-artifact@v6
-        with:
-          name: itb-${{ matrix.target.name }}
-          path: dist/${{ matrix.target.name }}/
-          if-no-files-found: error
+          REMOTE_DIR: Shares/github/${{ github.repository }}/dev-${{ github.sha }}
+        run: python3 .github/scripts/webdav.py "$REMOTE_DIR" dist/*
 
   notify:
     name: Notify Build Result
-    needs: [checks, codecov, build]
-    if: always() && github.event_name != 'pull_request'
+    needs: [build, codecov, archive]
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
       actions: read
       contents: read
     uses: ./.github/workflows/notify.yml
     with:
       phase: build
-      version: ${{ needs.checks.outputs.version }}
+      version: dev
       coverage: ${{ needs.codecov.outputs.coverage == 'true' }}
-      results: '{"检查":"${{ needs.checks.result }}","构建":"${{ needs.build.result }}"}'
+      results: '{"Rust 检查与六平台构建":"${{ needs.build.result }}"}'
     secrets:
       PUSHOVER_TOKEN: ${{ secrets.PUSHOVER_TOKEN }}
       PUSHOVER_USER: ${{ secrets.PUSHOVER_USER }}

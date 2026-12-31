@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [v0.13.0] - 2027-01-01
+
+**升级前请迁移脚本。** v0.13.0 将 Image Tool Box 全量切换到 Rust。CLI 的部分命令、参数、输出策略和 JSON 结构发生变化。参见[迁移说明](https://github.com/lz-wang/image-tool-box/blob/v0.13.0/README.md)和[脚本迁移表](https://github.com/lz-wang/image-tool-box/blob/v0.13.0/docs/guides/images.md#cli)。
+
+### Changed
+
+- 静图、动图、条码、S3 和 HTTP v1 由同一个程序提供。移除 Go 源码和原生辅助程序。Linux 使用静态 musl 构建。发行包增加 Bash、Zsh、Fish 和 PowerShell 补全。
+- 用 `itb --version` 查看版本。脚本使用 `--json`。图像输出改用 `-o FILE`，默认拒绝覆盖。显式替换使用 `--if-exists replace`。仅在确认要改写源图时使用 `compress --in-place`。
+- 动画编辑改用 `anim`，提取单帧使用 `anim frame`。条码生成改用 `barcode encode`。S3 上传、下载、删除改用 `s3 put`、`s3 get`、`s3 rm`。
+- 检查保留 `itb.inspect.v3`。压缩使用 `itb.compress.v2`，失败使用 `itb.error.v1`。请按各操作的 `schema_version` 解析。HTTP v1 保留原表单接口，修正不透明 RGB 标记、`detail=false` 和伪装扩展名的处理。
+- 优化大图调色板 PNG 的压缩体积与峰值内存。静态图片的元数据、编码字节和摘要可能改变。
+
+### Migration
+
+- 旧版生成的部分 WebP 存在无损像素差异或非标准透明通道。请保留原件，依据可信原图核对。需要旧版回读时可用 `convert --lossless --legacy-compatible` 生成独立副本。参见[历史 WebP 核验工具](https://github.com/lz-wang/image-tool-box/tree/v0.13.0/tools/webp-compat)。
+- macOS 和 Linux 可执行 `brew upgrade lz-wang/tap/itb`。手动安装时先核对同名 SHA-256 文件。需要回退时同时恢复 v0.12.1 和配套脚本。回退程序不会恢复已写入的文件和对象。
+
 ## [v0.12.1] - 2026-12-30
 
 ### Changed

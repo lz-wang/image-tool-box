@@ -89,7 +89,7 @@ jobs:
                       if not result or result == "skipped":
                           continue
                       name = step["name"]
-                      mark = re.fullmatch(r"Cache (Go|GoMod|pnpm|MinIO|Native|Writer|uv) (hit|miss)", name)
+                      mark = re.fullmatch(r"Cache (Cargo) (hit|miss)", name)
                       if mark and result == "success":
                           hits, total = counts.get(mark[1], (0, 0))
                           counts[mark[1]] = hits + int(mark[2] == "hit"), total + 1

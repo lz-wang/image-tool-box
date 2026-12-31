@@ -4,14 +4,20 @@ on:
   push:
     branches: [main]
     paths:
+      - 'Cargo.toml'
       - 'skills/**'
       - 'scripts/verify-skill.py'
       - '.github/workflows/skill.yml'
   pull_request:
     paths:
+      - 'Cargo.toml'
       - 'skills/**'
       - 'scripts/verify-skill.py'
       - '.github/workflows/skill.yml'
+
+concurrency:
+  group: skill-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

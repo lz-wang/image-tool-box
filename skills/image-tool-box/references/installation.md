@@ -12,7 +12,7 @@ itb --help
 
 工作区已有构建产物时，使用 `./itb --version` 和 `./itb --help`。Windows 可使用 `Get-Command itb` 与 `itb.exe --version`。
 
-`itb version` 与 `itb --version` 均可查看版本。同一机器可能有多个版本。例如 PATH 中的旧版没有 `animation`，而 `./itb` 已支持。分别查看两者的 `inspect --help` 和 `animation --help`。后续操作统一使用选定的程序。已有程序满足需求时无需安装或升级。
+使用 `itb --version` 查看版本。同一机器可能有多个版本。例如 PATH 中的旧版没有 `anim`，而 `./itb` 已支持。分别查看两者的 `inspect --help` 和 `animation --help`。后续操作统一使用选定的程序。已有程序满足需求时无需安装或升级。
 
 ## Homebrew 安装与升级
 
@@ -46,21 +46,19 @@ itb --version
 
 macOS/Linux 使用 `tar -xzf <归档名>`。归档中的目录为 `itb-<平台>-<架构>/`，程序在其中。将 `itb` 放入 PATH 中的目录，例如 `~/.local/bin/`，并确保可执行权限。Windows 使用 `Expand-Archive <归档名> -DestinationPath <目标目录>`，将含 `itb.exe` 的目录加入 PATH。最后运行 `itb --version` 和 `itb --help` 验证。
 
-v0.12.0 发行包包含程序、`LICENSE` 和 `LICENSE-THIRD-PARTY.md`。静态 PNG/JPEG 压缩器和条码解码器已内嵌，首次使用时按需提取。运行时无需另装 pngquant、oxipng、libjpeg-turbo、Python、uv 或 ZXing。
-
-Linux 官方原生组件按 **glibc 2.28 兼容基线**构建和验证。静态 PNG/JPEG 压缩工具要求 glibc ≥ 2.28。条码 reader 完全静态链接，不依赖动态 glibc 符号。Alpine/musl 当前不受支持。
+v0.13.0 发行包包含程序、补全文件和许可说明。Linux 使用静态链接的 musl。压缩与条码识别直接在程序内运行，无须下载或提取其他工具。
 
 ## 从源码构建
 
-需要开发或尚未发布的功能时，按 `go.mod` 选择 Go 版本。在仓库根目录构建。
+需要开发或尚未发布的功能时，使用 Rust 1.101 或更高版本。在仓库根目录构建。
 
-```bash
-make build
-./itb --version
-./itb --help
+```sh
+cargo build --release --locked
+./target/release/itb --version
+./target/release/itb --help
 ```
 
-`make build` 只编译 Go 主程序，不下载或构建原生工具。新检出仓库可能没有平台二进制。此时仍可使用动图处理、条码生成等纯 Go 功能。静态 PNG/JPEG 压缩和条码解码需要按仓库的 `docs/agents/build-bins.md` 补齐对应平台工具后重新构建。一般图片用户优先使用正式发行包。
+也可用 `make build` 在根目录生成 `./itb`。
 
 ## 安装与更新本 Skill
 
@@ -74,11 +72,11 @@ npx skills update image-tool-box
 
 首次使用或遇到命令不兼容时先检查本地版本。日常处理不查询远端。只有用户要求检查更新、询问新能力或本地帮助不足以判断兼容性时，才查[发行记录](https://github.com/lz-wang/image-tool-box/releases)。
 
-更新前确认用户授权、安装渠道和项目或全局范围。检查本地改动，先备份旧版和定制文件。符号链接先确认源目录。按原渠道更新 CLI 和 Skill。不要把手动复制的目录直接交给 Skills CLI 覆盖。完成后重新加载代理，核对 `SKILL.md` 的版本、[近期变化](changes.md)和 `itb version`，再用 `itb inspect --help` 核对选项。
+更新前确认用户授权、安装渠道和项目或全局范围。检查本地改动，先备份旧版和定制文件。符号链接先确认源目录。按原渠道更新 CLI 和 Skill。不要把手动复制的目录直接交给 Skills CLI 覆盖。完成后重新加载代理，核对 `SKILL.md` 的版本、[近期变化](changes.md)和 `itb --version`，再用 `itb inspect --help` 核对选项。
 
 ### 手动获取或固定版本
 
-从[官方仓库](https://github.com/lz-wang/image-tool-box)下载源码。需要固定版本时，在 Tags 中选择对应的 `vX.Y.Z` 标签，下载并解压源码包。不要使用只含程序和许可文件的平台包来安装 Skill。
+从[官方仓库](https://github.com/lz-wang/image-tool-box)下载源码。需要固定版本时，在 Tags 中选择对应的 `vX.Y.Z` 标签，下载并解压源码包。不要使用平台发行包来安装 Skill。
 
 Skill 文件与 `itb` 程序分别安装。将本仓库的完整 `skills/image-tool-box/` 目录复制到目标代理配置的 Skill 搜索目录，保留 `SKILL.md`、`agents/` 和 `references/` 的相对位置。
 
@@ -96,6 +94,6 @@ test ! -e "$target" && test ! -L "$target" &&
 
 ## 常见环境问题
 
-- 找不到命令时检查 PATH，或使用可执行文件的明确路径。复制 Skill 不会自动安装程序。
-- 命令或选项不存在时，检查当前程序的版本和对应 `--help`，再判断是否需要升级。
-- 遇到 `E_NATIVE_DEPENDENCY` 或 `E_NATIVE_UNAVAILABLE` 时，核对系统架构、缺失库、工具执行权限以及构建时是否嵌入对应平台工具。优先使用适配该平台的正式发行包。单独安装 ZXing 不能替代内嵌 reader。
+- 命令不匹配时先确认 PATH 和 `--version`。用绝对路径重新执行。v0.13.0 更改了 CLI，请先迁移脚本。
+- 选择与操作系统和架构匹配的包。核对摘要与来源。不要为运行未知文件而关闭系统安全防护。
+- 处理大图或动图前检查临时目录空间。Windows 替换文件前先关闭占用目标的应用。

@@ -1,65 +1,70 @@
-# Go Image Toolbox
+# Image Tool Box
 
 [![codecov](https://codecov.io/gh/lz-wang/image-tool-box/graph/badge.svg?token=UW9vZvWwxY)](https://codecov.io/gh/lz-wang/image-tool-box)
 [![skills.sh](https://skills.sh/b/lz-wang/image-tool-box)](https://skills.sh/lz-wang/image-tool-box)
 
-> **中文文档**：[README.md](./README.md)
+[中文文档](./README.md)
 
-> External dependencies are documented in [Native tools](docs/agents/build-bins.md).
->
-> CI builds the following platforms in parallel:
->
-> - macOS amd64 / arm64
-> - Linux amd64 / arm64
-> - Windows amd64 / arm64
->
-> Release artifacts: macOS / Linux are packaged as `.tar.gz`, Windows as `.zip`; Windows executables and the bundled compression tools all carry the `.exe` extension.
+`itb` is a Rust CLI and HTTP service. Process images, edit animations, compare quality and read or generate barcodes. The CLI also manages objects in S3-compatible storage.
 
-Run `make help` for local targets. Use `make ci` for the [local build and tests](docs/guides/server-en.md) without MinIO.
+## Upgrade from v0.12.x
 
-## Linux compatibility
+**v0.13.0 changes the CLI and several JSON schemas.** Update scripts before you upgrade. Test on copies. Use `itb --version`, `--json` and `-o FILE`. Writes refuse existing destinations by default. HTTP v1 keeps its form fields.
 
-CI S3 acceptance uses `scripts/start-ci-minio.sh` to build a temporary test service from a fixed MinIO release source. Real integration and CLI E2E tests continue when official images are unavailable, without a third-party image replacement.
+| v0.12.x | v0.13.0 |
+| --- | --- |
+| `itb resize a.jpg b.jpg --width 800 --height 600 --mode fill` | `itb resize a.jpg --size 800x600 --fit fill -o b.jpg` |
+| `itb convert --frame 0 a.gif b.png` | `itb anim frame a.gif --index 0 -o b.png` |
+| `animation extract --time 1s` | `anim frame --at 1s` |
+| `barcode generate` | `barcode encode` |
+| `s3 upload / download / delete` | `s3 put / get / rm` |
+| `itb.compress.v1` | `itb.compress.v2` |
 
-Official Linux amd64 / arm64 native components are built and validated against the project's **glibc 2.28 compatibility baseline**. The `compress` tools require glibc >= 2.28; the barcode reader is fully statically linked and has no dynamic glibc symbol dependency. Other Go-implemented features are not rejected at startup when this requirement is absent. Alpine Linux / musl is not currently supported.
+See the [migration table](docs/guides/images-en.md#cli) and [S3 policies](docs/guides/s3-en.md). Old WebP files can lose transparency or decode to different pixels. Keep originals and check against trusted sources.
 
-| System | `compress` support |
-|--------|--------------------|
-| CentOS 7 (glibc 2.17) | ❌ |
-| Ubuntu 18.04 (glibc 2.27) | ❌ |
-| Rocky / AlmaLinux 8 (glibc 2.28) | ✅ |
-| Debian 10+ | ✅ |
-| Ubuntu 20.04+ | ✅ |
+## Installation
 
-CI builds bundled Linux compressors in `manylinux_2_28` and checks both their highest `GLIBC_*` symbol version and dynamic-library dependencies. Release archives contain only `itb`; the compressors remain embedded and are extracted on demand into the user cache.
+Use Homebrew on macOS or Linux.
 
-## Install
-
-After a new version is released, install it with Homebrew (macOS / Linux):
-
-```bash
+```sh
 brew tap lz-wang/tap
 brew install lz-wang/tap/itb
+itb --version
 ```
 
-After installing, verify with `itb --version` (or `itb version`).
+[GitHub Releases](https://github.com/lz-wang/image-tool-box/releases) provides amd64 and arm64 packages for macOS and Linux (`.tar.gz`) and Windows (`.zip`). Check the matching `.sha256` file. Extract the archive into a new directory. Add the directory with `itb` or `itb.exe` to PATH. The packages include shell completions. Compression and barcode detection run inside the executable. Linux releases use static musl linking.
 
-> [!WARNING]
-> **macOS runtime note**
->
-> If running the binary on macOS reports "cannot verify developer", and you have to manually allow it under "Security & Privacy" every time, for internal use you can strip the `quarantine` attribute right after downloading or extracting:
->
-> ```bash
-> xattr -d com.apple.quarantine your_binary
-> ```
+Use Rust 1.101 or later for source builds. `make build` creates `itb` in the repository root. You can also use Cargo.
 
-> **File safety:** when an explicit `<dst>` is provided, the output must not resolve to the same file as any input resource, including equivalent paths, hard links, and symbolic links. `resize`, `crop`, `rotate`, and `watermark` may derive a default destination when `[dst]` is omitted; `convert` requires `<dst>`. Use `compress --in-place` for in-place compression.
+```sh
+cargo build --release --locked
+./target/release/itb --help
+```
 
-## Image Toolbox Skill
+## Quick start
 
-The Chinese-language [`image-tool-box` Skill](skills/image-tool-box/SKILL.md) helps agents select an `itb` command or HTTP endpoint. Agents load references for installation, still images, [animations](skills/image-tool-box/references/animation.md), [inspection and quality comparison](skills/image-tool-box/references/analysis.md), barcodes, S3, and the HTTP API as needed.
+Run these examples in a directory with the required inputs. Choose new output paths. Only `compress --in-place` can replace its input.
 
-Install the Skill and `itb` separately. With Node.js and the [Skills CLI](https://github.com/vercel-labs/skills), choose one command to install, check for updates, or update only this Skill.
+```sh
+itb inspect photo.png --strict --full-decode --json
+itb compress photo.png -q 80 -o small.png
+itb resize photo.png --width 320 -o thumbnail.png
+itb convert photo.png --lossless -o photo.webp
+itb resize input.gif --width 320 -o small.webp
+itb anim frame input.gif --index 0 -o poster.png
+itb barcode encode qr 'https://example.org' -o qr.png
+itb barcode decode qr.png --json
+```
+
+- [Still images, inspection, quality and script migration](docs/guides/images-en.md)
+- [Animation processing](docs/guides/animation-en.md)
+- [Barcode generation and decoding](docs/guides/barcodes-en.md)
+- [S3-compatible storage](docs/guides/s3-en.md)
+- [HTTP service](docs/guides/server-en.md) · [HTTP API](docs/guides/api.md) · [Deployment](docs/guides/deployment.md)
+
+## Image Tool Box Skill
+
+Install the Chinese [image-tool-box Skill](skills/image-tool-box/SKILL.md) separately. With Node.js and the [Skills CLI](https://github.com/vercel-labs/skills), select the command to install, check or update the Skill.
 
 ```sh
 npx skills add lz-wang/image-tool-box --skill image-tool-box
@@ -67,23 +72,8 @@ npx skills check image-tool-box
 npx skills update image-tool-box
 ```
 
-For a manual installation, select the required Git tag. Copy the entire `skills/image-tool-box/` directory to the agent’s Skill search directory. See [installation and upgrades](skills/image-tool-box/references/installation.md) and [recent changes](skills/image-tool-box/references/changes.md).
-
-## Quick start
-
-Run `itb compress photo.png` to create `photo_compressed.png` and keep the original.
-
-Before upload, use `itb inspect --strict --full-decode --format json animation.webp` to check every frame of a GIF, animated WebP or APNG. The command returns a nonzero exit code if any frame fails to decode.
-
-Use `itb resize --width 320 input.gif small.webp` to keep the animation. Use `itb convert --frame 0 input.gif poster.png` to extract a still.
-
-- [Animation conversion, editing and verification](docs/guides/animation-en.md)
-- [Image processing and inspection](docs/guides/images-en.md)
-- [Barcodes](docs/guides/barcodes-en.md)
-- [HTTP server](docs/guides/server-en.md)
-- [S3 storage](docs/guides/s3-en.md)
-- [HTTP API](docs/guides/api.md) · [Deployment](docs/guides/deployment.md)
+For a specific version, copy the complete `skills/image-tool-box/` directory from the matching tag. See [installation](skills/image-tool-box/references/installation.md) and [changes](skills/image-tool-box/references/changes.md).
 
 ## License
 
-The project's own code is licensed under [MITNC-1.0](./LICENSE) (MIT + NO CLAUDE License). For the bundled third-party tools, see [LICENSE-THIRD-PARTY.md](./LICENSE-THIRD-PARTY.md).
+[MITNC-1.0](LICENSE) covers the project's own code. See also [third-party licenses](LICENSE-THIRD-PARTY.md).

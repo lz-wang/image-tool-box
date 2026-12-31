@@ -1,0 +1,8 @@
+INSPECT  完成
+文件      相册-山海🌅长文件名-测试.png
+大小      72 B
+格式      png
+尺寸      1 × 1
+颜色      RGB
+4d44c07cf62f61efdc4fe0ea126031bc958585f934e0ef8c1c7d2baca829aeae
+{"error":{"code":"E_INVALID_ARGUMENT","http_status":null,"message":"error: the argument '--plain' cannot be used with:\n  --no-hash\n  --json\n\nUsage: itb inspect --plain <FILE>\n\nFor more information, try '--help'.","provider_code":null,"retryable":false},"operation":"inspect","schema_version":"itb.error.v1"}
