@@ -50,5 +50,6 @@
 
 - 发布前运行 `make check`、`make test` 和 `git diff --check`。确认 `HOMEBREW_TAP_TOKEN` 对 `lz-wang/homebrew-tap` 有 Contents 读写权限。WebDAV 凭据和可选 Pushover 通知使用 Actions Secrets，禁止写入仓库。
 - `build-binaries.yml` 与 `release.yml` 按[原生构建指南](build-bins.md)从源码构建工具并注入 bins。macOS、Linux、Windows 各构建 amd64 和 arm64。前两者使用 tar.gz，Windows 使用 zip。每个发行包只含对应平台的 itb 程序。
-- 发布使用 `vX.Y.Z` 附注标签。工作流先运行 `make check`、`make test-unit`，再运行两层 MinIO 测试。构建后上传归档和校验和到 WebDAV 的 `/Shares/github/<owner>/<repo>/<version>/`。创建 GitHub Release 后，读取 macOS 与 Linux 四份校验和。生成、审计、安装并测试 `Formula/itb.rb`，通过后才推送公式。
-- 推送附注标签后，核对 GitHub Release 的六份归档及六份 `.sha256`，并确认 Homebrew 公式提交。
+- 发布使用 `vX.Y.Z` 附注标签。工作流先运行 `make check`、`make test-unit`，再运行两层 MinIO 测试。构建后上传归档和校验和到 WebDAV 的 `/Shares/github/<owner>/<repo>/<version>/`。
+- 创建 GitHub Release 后，Ubuntu 上的 Homebrew 任务检查发布标签是否仍对应最新版本。若匹配，任务读取 macOS 和 Linux 各两个架构的 SHA-256 校验和并生成 `Formula/itb.rb`。仅在配方有变更时提交并推送到 `lz-wang/homebrew-tap`。发布任务不运行 `brew` 命令。
+- 推送附注标签后，核对 GitHub Release 的六份归档及六份 `.sha256`，并核对 Homebrew 配方。

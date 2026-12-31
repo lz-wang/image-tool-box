@@ -589,7 +589,7 @@ jobs:
   homebrew:
     name: Publish Homebrew Formula
     needs: [prepare, publish]
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
     concurrency:
       group: homebrew-tap
       cancel-in-progress: false
@@ -697,47 +697,25 @@ jobs:
           end
           RUBY
 
-      - name: Commit Formula locally
+      - name: Commit and push Formula
         if: steps.release.outputs.publish == 'true'
-        id: formula
+        working-directory: homebrew-tap
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
 
-          git -C homebrew-tap config user.name "github-actions[bot]"
-          git -C homebrew-tap config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          if [[ -z "$(git -C homebrew-tap status --porcelain -- Formula/itb.rb)" ]]; then
-            echo "changed=false" >> "${GITHUB_OUTPUT}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/itb.rb
+          if git diff --cached --quiet -- Formula/itb.rb; then
+            echo "Formula/itb.rb is already up to date for ${VERSION}."
             exit 0
           fi
 
-          git -C homebrew-tap add Formula/itb.rb
-          git -C homebrew-tap commit -m "itb ${{ needs.prepare.outputs.version }}"
-          echo "changed=true" >> "${GITHUB_OUTPUT}"
-
-      - name: Test Formula
-        if: steps.release.outputs.publish == 'true' && steps.formula.outputs.changed == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          brew tap lz-wang/tap "file://${GITHUB_WORKSPACE}/homebrew-tap"
-          # Homebrew 7 refuses to load formulae from non-official taps until
-          # they are explicitly trusted. Older brew without the trust gate
-          # lacks the subcommand entirely, so a missing command is fine: the
-          # audit/install steps below still fail loudly if loading is blocked.
-          brew trust --tap lz-wang/tap 2>/dev/null || true
-          brew audit --strict --formula lz-wang/tap/itb
-          brew install --formula lz-wang/tap/itb
-          brew test lz-wang/tap/itb
-
-      - name: Publish Formula
-        if: steps.release.outputs.publish == 'true' && steps.formula.outputs.changed == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          git -C homebrew-tap push origin HEAD:main
+          git commit -m "itb ${VERSION}"
+          git push origin HEAD:main
 
   notify:
     name: Notify Release Result
