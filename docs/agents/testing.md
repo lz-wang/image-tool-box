@@ -49,7 +49,9 @@
 ## 发布
 
 - 发布前运行 `make check`、`make test` 和 `git diff --check`。确认 `HOMEBREW_TAP_TOKEN` 对 `lz-wang/homebrew-tap` 有 Contents 读写权限。WebDAV 凭据和可选 Pushover 通知使用 Actions Secrets，禁止写入仓库。
-- `build-binaries.yml` 与 `release.yml` 按[原生构建指南](build-bins.md)从源码构建工具并注入 bins。macOS、Linux、Windows 各构建 amd64 和 arm64。前两者使用 tar.gz，Windows 使用 zip。每个发行包只含对应平台的 itb 程序。
-- 发布使用 `vX.Y.Z` 附注标签。工作流先运行 `make check`、`make test-unit`，再运行两层 MinIO 测试。构建后上传归档和校验和到 WebDAV 的 `/Shares/github/<owner>/<repo>/<version>/`。
-- 创建 GitHub Release 后，Ubuntu 上的 Homebrew 任务检查发布标签是否仍对应最新版本。若匹配，任务读取 macOS 和 Linux 各两个架构的 SHA-256 校验和并生成 `Formula/itb.rb`。仅在配方有变更时提交并推送到 `lz-wang/homebrew-tap`。发布任务不运行 `brew` 命令。
+- `build-binaries.yml` 与 `release.yml` 按[原生构建指南](build-bins.md)从源码构建工具并注入 bins。macOS、Linux、Windows 各构建 amd64 和 arm64。前两者使用 tar.gz，Windows 使用 zip。每个发行包包含对应平台的 itb 程序、LICENSE 和 LICENSE-THIRD-PARTY.md。每个平台都解压实际发行包，逐项比对文件并运行 `itb version`。
+- 发布使用 `vX.Y.Z` 附注标签。工作流先运行 `make check`、`make test-unit`，再运行两层 MinIO 测试。手动发布旧标签时，发布和归档脚本取自工作流的提交。
+- 发布前用 [release_assets.py](../../.github/scripts/release_assets.py) 检查六个发行包和六个同名 `.sha256` 文件。缺少文件、多出文件、文件名或摘要不符时停止发布。重试时先下载现有附件。仅补传缺失文件，同名文件内容不符时停止。上传后再次下载并核对摘要。
+- GitHub Release 验证通过后，工作流尝试将这 12 个文件归档到 WebDAV 的 `/Shares/github/<owner>/<repo>/<version>/`。归档失败不阻断 Homebrew 更新。
+- 创建 GitHub Release 后，Ubuntu 上的 Homebrew 任务检查发布标签是否仍对应最新版本。若匹配，任务下载 macOS 和 Linux 各两个架构的发行包。核对实际 SHA-256 与对应校验文件后，任务生成 `Formula/itb.rb`。仅在配方有变更时提交并推送到 `lz-wang/homebrew-tap`。发布任务不运行 `brew` 命令。
 - 推送附注标签后，核对 GitHub Release 的六份归档及六份 `.sha256`，并核对 Homebrew 配方。

@@ -472,7 +472,7 @@ jobs:
           archive_target="${archive_target//-/_}"
           archive="release-assets/itb_${{ needs.prepare.outputs.version }}_${archive_target}.tar.gz"
           cp LICENSE LICENSE-THIRD-PARTY.md "dist/itb-${{ matrix.target.name }}/"
-          tar -C dist -czf "${archive}" "itb-${{ matrix.target.name }}"
+          COPYFILE_DISABLE=1 tar -C dist -czf "${archive}" "itb-${{ matrix.target.name }}"
           archive_name="$(basename "${archive}")"
           (
             cd release-assets
@@ -482,6 +482,22 @@ jobs:
               shasum -a 256 "${archive_name}" > "${archive_name}.sha256"
             fi
           )
+
+      - name: Test the packaged binary (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target.name }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          tar -xzf "release-assets/itb_${TAG#v}_${TARGET//-/_}.tar.gz" -C "$work"
+          for file in itb LICENSE LICENSE-THIRD-PARTY.md; do
+            cmp "dist/itb-$TARGET/$file" "$work/itb-$TARGET/$file"
+          done
+          version="$("$work/itb-$TARGET/itb" version)"
+          test "$version" = "itb version $TAG"
 
       - name: Create archive (Windows)
         if: runner.os == 'Windows'
@@ -496,6 +512,24 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower()
           $checksum = "$hash  $(Split-Path -Leaf $archive)`n"
           [System.IO.File]::WriteAllText("$archive.sha256", $checksum, [System.Text.UTF8Encoding]::new($false))
+
+      - name: Test the packaged binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target.name }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP "itb-archive"
+          $target = $env:TARGET.Replace("-", "_")
+          Expand-Archive -LiteralPath "release-assets/itb_$($env:TAG.Substring(1))_$target.zip" -DestinationPath $work
+          foreach ($file in "itb.exe", "LICENSE", "LICENSE-THIRD-PARTY.md") {
+            $original = Get-FileHash "dist/itb-$env:TARGET/$file" -Algorithm SHA256
+            $packaged = Get-FileHash (Join-Path $work $file) -Algorithm SHA256
+            if ($original.Hash -ne $packaged.Hash) { throw "Archive differs for $file" }
+          }
+          $version = & (Join-Path $work "itb.exe") version
+          if ($LASTEXITCODE -ne 0 -or $version -ne "itb version $env:TAG") { throw "Unexpected itb version" }
 
       - name: Upload packaged artifact
         uses: actions/upload-artifact@v6
@@ -533,14 +567,10 @@ jobs:
           pattern: release-*
           merge-multiple: true
 
-      - name: Archive release files on WebDAV
-        continue-on-error: true
+      - name: Check the six archives and their checksums
         env:
-          WEBDAV_SERVER: ${{ secrets.WEBDAV_SERVER }}
-          WEBDAV_USERNAME: ${{ secrets.WEBDAV_USERNAME }}
-          WEBDAV_PASSWORD: ${{ secrets.WEBDAV_PASSWORD }}
-          REMOTE_DIR: Shares/github/${{ github.repository }}/${{ needs.prepare.outputs.version }}
-        run: python3 workflow/.github/scripts/webdav.py "$REMOTE_DIR" release-assets/*
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: python3 workflow/.github/scripts/release_assets.py release-assets "$VERSION"
 
       - name: Extract release notes from CHANGELOG
         shell: bash
@@ -570,11 +600,22 @@ jobs:
           test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$REVISION"
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ needs.prepare.outputs.tag }}
-          body_path: release-notes.md
-          files: release-assets/*
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          python3 workflow/.github/scripts/release_assets.py release-assets "$VERSION" \
+            --tag "$TAG" --notes-file release-notes.md
+
+      - name: Archive release files on WebDAV
+        continue-on-error: true
+        env:
+          WEBDAV_SERVER: ${{ secrets.WEBDAV_SERVER }}
+          WEBDAV_USERNAME: ${{ secrets.WEBDAV_USERNAME }}
+          WEBDAV_PASSWORD: ${{ secrets.WEBDAV_PASSWORD }}
+          REMOTE_DIR: Shares/github/${{ github.repository }}/${{ needs.prepare.outputs.version }}
+        run: python3 workflow/.github/scripts/webdav.py "$REMOTE_DIR" release-assets/*
 
   homebrew:
     name: Publish Homebrew Formula
@@ -612,7 +653,7 @@ jobs:
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: homebrew-tap
 
-      - name: Read release checksums
+      - name: Verify Homebrew downloads against release checksums
         if: steps.release.outputs.publish == 'true'
         id: sha
         env:
@@ -624,11 +665,11 @@ jobs:
           base="https://github.com/lz-wang/image-tool-box/releases/download/${TAG}"
           version="${TAG#v}"
           for target in macos_amd64 macos_arm64 linux_amd64 linux_arm64; do
-            file="itb_${version}_${target}.tar.gz.sha256"
-            sha="$(curl -fsSL "${base}/${file}" | awk 'NR == 1 { print $1 }')"
-
-            if [[ ! "${sha}" =~ ^[0-9a-f]{64}$ ]]; then
-              echo "Error: invalid SHA-256 for ${file}."
+            file="itb_${version}_${target}.tar.gz"
+            sha="$(curl -fsSL "${base}/${file}" | sha256sum | cut -d' ' -f1)"
+            checksum="$(curl -fsSL "${base}/${file}.sha256")"
+            if [[ "$checksum" != "$sha  $file" ]]; then
+              echo "SHA-256 mismatch for ${file}."
               exit 2
             fi
 
