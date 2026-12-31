@@ -49,19 +49,19 @@ go-check:
 
 test: go-test
 go-test:
-	$(GO) test $(GO_PACKAGES)
+	$(GO) test -count=1 $(GO_PACKAGES)
 
 test-unit:
-	$(GO) test $(GO_PACKAGES) $(UNIT_FLAGS)
+	$(GO) test -count=1 $(GO_PACKAGES) $(UNIT_FLAGS)
 
 coverage: go-coverage
 go-coverage:
 	@mkdir -p "$(dir $(COVERAGE_OUT))"
-	$(GO) test $(GO_PACKAGES) $(UNIT_FLAGS) -covermode=atomic -coverprofile="$(COVERAGE_OUT)"
+	$(GO) test -count=1 $(GO_PACKAGES) $(UNIT_FLAGS) -covermode=atomic -coverprofile="$(COVERAGE_OUT)"
 	@test -s "$(COVERAGE_OUT)"
 
 test-race:
-	$(GO) test -race ./internal/compress ./internal/httpapi ./internal/nativebin ./internal/barcode
+	$(GO) test -count=1 -race ./internal/compress ./internal/httpapi ./internal/nativebin ./internal/barcode
 
 test-minio:
 	ITB_REQUIRE_MINIO=1 $(GO) test ./internal/s3 -run '^TestMinIOIntegration$$' -v -count=1

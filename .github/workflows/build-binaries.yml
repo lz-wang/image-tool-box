@@ -53,6 +53,9 @@ jobs:
         if: steps.go.outputs.cache-hit != 'true'
         run: echo "Go cache unavailable"
 
+      - name: Test CI scripts offline
+        run: python3 -B -m unittest discover -s .github/scripts
+
       - run: make ci-install
 
       - name: Restore MinIO tools
