@@ -14,9 +14,6 @@ on:
 permissions:
   contents: read
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
-
 jobs:
   checks:
     name: Checks
@@ -142,7 +139,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@v7
         with:
           artifact-ids: ${{ needs.checks.outputs.artifact }}
           merge-multiple: true
@@ -603,15 +600,14 @@ jobs:
       - name: Upload archive and checksum to WebDAV
         if: github.event_name != 'pull_request'
         continue-on-error: true
-        uses: bxb100/action-upload-webdav@v1
-        with:
-          webdav_address: ${{ secrets.WEBDAV_SERVER }}
-          webdav_username: ${{ secrets.WEBDAV_USERNAME }}
-          webdav_password: ${{ secrets.WEBDAV_PASSWORD }}
-          webdav_upload_path: "/Shares/github/${{ github.repository }}/${{ needs.checks.outputs.version }}"
-          files: |
-            release-assets/itb_${{ needs.checks.outputs.version }}_${{ steps.archive.outputs.target }}.${{ matrix.target.archive_ext }}
-            release-assets/itb_${{ needs.checks.outputs.version }}_${{ steps.archive.outputs.target }}.${{ matrix.target.archive_ext }}.sha256
+        shell: bash
+        env:
+          WEBDAV_SERVER: ${{ secrets.WEBDAV_SERVER }}
+          WEBDAV_USERNAME: ${{ secrets.WEBDAV_USERNAME }}
+          WEBDAV_PASSWORD: ${{ secrets.WEBDAV_PASSWORD }}
+          REMOTE_DIR: Shares/github/${{ github.repository }}/${{ needs.checks.outputs.version }}
+          ARCHIVE: release-assets/itb_${{ needs.checks.outputs.version }}_${{ steps.archive.outputs.target }}.${{ matrix.target.archive_ext }}
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/scripts/webdav.py "$REMOTE_DIR" "$ARCHIVE" "$ARCHIVE.sha256"
 
       - name: Upload binary artifact
         uses: actions/upload-artifact@v6
