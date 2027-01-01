@@ -20,7 +20,7 @@
 ## 发布
 
 1. 在 Cargo.toml 和 Cargo.lock 更新版本。同步 CHANGELOG、双语指南、Skill 与示例。明确列出不兼容变更。通过本地短测。
-2. 按[构建与打包](build-bins.md)制作六个归档。执行 `python3 .github/scripts/release_assets.py target/dist X.Y.Z`。核对每份归档和同名 SHA-256 文件。在有可用环境的目标上执行原生测试，记录缺口。
+2. 按[构建与打包](build.md)制作六个归档。执行 `python3 .github/scripts/release_assets.py target/dist X.Y.Z`。核对每份归档和同名 SHA-256 文件。在有可用环境的目标上执行原生测试，记录缺口。
 3. 复核提交内容，推送 main 与附注标签 `vX.Y.Z`。确认远端标签对应通过测试的提交。使用当前版本变更日志生成发行说明。
 4. 本地使用上述校验脚本，追加 `--repo lz-wang/image-tool-box --tag vX.Y.Z --notes-file FILE`。脚本会下载核验远端附件。重试时只补齐缺失文件。发现摘要不同立即停止。
 5. 再次核对最新正式版。使用 `python3 tools/formula.py --dist target/dist --output FILE` 生成 Homebrew 配方。仅更新共享 Tap 的 Formula/itb.rb。检查版本和四个归档摘要，防止降级或覆盖其他项目变更。

@@ -40,6 +40,8 @@ The service streams results from separate temporary files. Downloads retain thei
 
 ## Build from source
 
+See [Build and packaging (Chinese)](../agents/build.md) for prerequisites and packaging instructions for each platform.
+
 ```sh
 cargo build --release --locked
 ./target/release/itb serve --help

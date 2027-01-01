@@ -40,6 +40,8 @@ printf 'Authorization: Bearer %s\n' "$ITB_API_TOKEN" |
 
 ## 从源码构建
 
+构建环境和各平台的打包步骤见[构建与打包](../agents/build.md)。
+
 ```sh
 cargo build --release --locked
 ./target/release/itb serve --help

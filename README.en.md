@@ -34,7 +34,7 @@ itb --version
 
 [GitHub Releases](https://github.com/lz-wang/image-tool-box/releases) provides amd64 and arm64 packages for macOS and Linux (`.tar.gz`) and Windows (`.zip`). Check the matching `.sha256` file. Extract the archive into a new directory. Add the directory with `itb` or `itb.exe` to PATH. The packages include shell completions. Compression and barcode detection run inside the executable. Linux releases use static musl linking.
 
-Use Rust 1.101 or later for source builds. `make build` creates `itb` in the repository root. You can also use Cargo.
+Use Rust 1.101 or later for source builds. See [Build and packaging (Chinese)](docs/agents/build.md). `make build` creates `itb` in the repository root. You can also use Cargo.
 
 ```sh
 cargo build --release --locked

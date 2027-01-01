@@ -14,6 +14,7 @@
 - 修改 CLI、HTTP 或存储逻辑前，先读[模块边界与命令注册](docs/agents/development.md)。
 - 修改图像算法、条码或 JSON 输出前，先读[操作与输出契约](docs/agents/contracts.md)。
 - 修改测试或准备发布前，先读[验证与发布](docs/agents/testing.md)。
+- 构建或打包前，先读[构建与打包](docs/agents/build.md)。
 
 ## 实现边界
 
@@ -21,7 +22,6 @@
 - CLI 和 HTTP 只将输入映射为领域 `Options`。归一化、校验与业务分派由领域模块负责。HTTP 不得调用 CLI。
 - 领域层拒绝输出与任一输入指向同一文件，包括等价路径、硬链接、符号链接和图片水印。显式原地修改必须用临时文件原子替换。适配器不得绕过检查。
 - HTTP 默认监听 `127.0.0.1`。`--no-auth` 仅用于回环开发。远程部署必须同时使用 `ITB_API_TOKEN` Bearer 认证和反向代理。
-- 保留 [bins/README.md](bins/README.md) 作为旧目录说明。程序和发行包不使用 bins。构建前阅读[构建与打包](docs/agents/build-bins.md)。
 
 ## 验证与交付
 

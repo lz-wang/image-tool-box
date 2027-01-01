@@ -34,7 +34,7 @@ itb --version
 
 也可从 [GitHub Releases](https://github.com/lz-wang/image-tool-box/releases) 下载 amd64 或 arm64 发行包及同名 `.sha256`。核对摘要后解压到新目录。macOS、Linux 使用 `.tar.gz`，Windows 使用 `.zip`。将 `itb` 或 `itb.exe` 所在目录加入 PATH。发行包含 shell 补全文件。压缩与条码识别直接在进程内执行，无需额外安装编解码工具。Linux 发行版使用静态链接的 musl。
 
-从源码构建时使用 Rust 1.101 或更高版本。`make build` 在根目录生成 `itb`。也可直接用 Cargo。
+从源码构建时使用 Rust 1.101 或更高版本。详见[构建与打包](docs/agents/build.md)。`make build` 在根目录生成 `itb`。也可直接用 Cargo。
 
 ```sh
 cargo build --release --locked

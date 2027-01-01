@@ -2,10 +2,7 @@
 /dist/
 /itb
 /itb.exe
-/bins/*
-!/bins/README.md
 /test-images/
-/libjpeg-turbo/
 /.claude/settings.local.json
 .codegraph/
 .playwright-cli/
