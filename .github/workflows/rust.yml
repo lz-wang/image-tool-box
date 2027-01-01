@@ -55,7 +55,6 @@ jobs:
       - name: Share Rust coverage
         id: report
         if: "!inputs.release && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'"
-        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: coverage-rust-${{ github.run_attempt }}

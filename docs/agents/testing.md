@@ -12,6 +12,8 @@
 
 `make coverage` 运行脚本测试和带 LLVM 插桩的 Rust 调试测试。仅在报告含源码记录时写入 `coverage.lcov`。失败时不要上传旧报告。发行构建单独执行，不复用插桩程序。
 
+主分支构建必须传递并校验同一次运行的报告。下载失败、制品 ID 缺失或报告没有源码记录时，覆盖率任务失败。外部 Codecov 上传失败不阻断构建。仅在上传成功后显示报告链接。
+
 仅运行单项用例时可使用 `cargo test --locked --test cli options_and_errors`。
 内存内核短测使用 `ITB_KERNEL_FULL=0`，将 `ITB_KERNEL_CSV` 指向新的输出文件后运行 `cargo test --release --locked --test kernel -- --ignored`。长测须事先取得同意。
 
@@ -27,7 +29,7 @@
 2. 按[构建与打包](build.md)制作六个归档。执行 `python3 .github/scripts/release_assets.py target/dist X.Y.Z`。核对每份归档和同名 SHA-256 文件。在有可用环境的目标上执行原生测试，记录缺口。
 3. 复核提交内容，推送 main 与附注标签 `vX.Y.Z`。确认远端标签对应通过测试的提交。使用当前版本变更日志生成发行说明。
 4. 本地使用上述校验脚本，追加 `--repo lz-wang/image-tool-box --tag vX.Y.Z --notes-file FILE`。脚本会下载核验远端附件。重试时只补齐缺失文件。发现摘要不同立即停止。
-5. 再次核对最新正式版。使用 `python3 tools/formula.py --dist target/dist --output FILE` 生成 Homebrew 配方。仅更新共享 Tap 的 Formula/itb.rb。检查版本和四个归档摘要，防止降级或覆盖其他项目变更。
+5. 再次核对最新正式版。使用 `python3 tools/formula.py --dist target/dist --current /path/to/tap/Formula/itb.rb --output FILE` 检查现有配方。FILE 使用新建的临时路径。仅在输出 `publish=true` 时复核四个归档摘要并更新 Tap 的 Formula/itb.rb。内容相同或 Tap 版本更新时跳过。同版本内容不同或有额外改动时停止，人工核对差异。工作流补跑使用主分支工具和已验证的 `--version X.Y.Z`。
 6. 从发布渠道验证安装、版本、补全和图像读写。出现异常时停止写入并回退程序和调用脚本。已写文件与存储对象需要单独核对。
 
 [Release](../../.github/workflows/release.yml) 是从 main 手动触发的备用路径，不随标签重复发布。它核对标签及 Cargo 版本，复用六平台检查和打包任务。工作流从 Secrets 读取共享 Tap 凭据和可选的归档及通知配置。

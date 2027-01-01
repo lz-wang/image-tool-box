@@ -38,6 +38,8 @@ def smoke(folder, target, version):
 
         if run("--version").decode().strip() != "itb v" + version:
             raise SystemExit("Unexpected packaged version")
+        if b"Usage:" not in run("--help"):
+            raise SystemExit("Missing packaged help")
         run("barcode", "encode", "qr", "中文测试", "-o", "sample.png", "--json")
         run("compress", "sample.png", "-o", "small.png", "--json")
         run("convert", "small.png", "--lossless", "-o", "code.webp", "--json")

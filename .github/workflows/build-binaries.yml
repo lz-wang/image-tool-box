@@ -24,7 +24,7 @@ jobs:
   codecov:
     name: Upload Rust coverage
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.coverage != ''
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -32,16 +32,19 @@ jobs:
       id-token: write
     outputs:
       coverage: ${{ steps.report.outputs.accepted }}
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Require the report from this build
+        env:
+          REPORT_ID: ${{ needs.build.outputs.coverage }}
+        run: test -n "$REPORT_ID"
       - uses: actions/download-artifact@v7
         with:
           artifact-ids: ${{ needs.build.outputs.coverage }}
           merge-multiple: true
-      - run: test -s coverage.lcov
+      - run: grep -q '^SF:.*src/' coverage.lcov
       - name: Upload coverage to Codecov
         id: upload
         continue-on-error: true
@@ -96,7 +99,7 @@ jobs:
       phase: build
       version: dev
       coverage: ${{ needs.codecov.outputs.coverage == 'true' }}
-      results: '{"Rust 检查与六平台构建":"${{ needs.build.result }}"}'
+      results: '{"Rust 检查与六平台构建":"${{ needs.build.result }}","覆盖率报告":"${{ needs.codecov.result }}"}'
     secrets:
       PUSHOVER_TOKEN: ${{ secrets.PUSHOVER_TOKEN }}
       PUSHOVER_USER: ${{ secrets.PUSHOVER_USER }}
