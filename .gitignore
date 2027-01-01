@@ -6,6 +6,7 @@
 !/bins/README.md
 /test-images/
 /libjpeg-turbo/
+/.claude/settings.local.json
 .codegraph/
 .playwright-cli/
 __pycache__/
