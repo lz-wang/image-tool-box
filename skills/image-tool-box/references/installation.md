@@ -60,6 +60,8 @@ cargo build --release --locked
 
 也可用 `make build` 在根目录生成 `./itb`。
 
+开发分支的 Make 入口以 `make help` 为准。提供 `make setup` 时，可用它下载锁定依赖并检查 rustfmt 和 Clippy。运行 `make check` 检查格式和 Clippy，再用 `make test` 验证辅助脚本和 Rust 调试构建。安装发行包无需执行这些步骤。
+
 ## 安装与更新本 Skill
 
 使用 [Skills CLI](https://github.com/vercel-labs/skills) 时，在需要 Skill 的项目目录中按需执行一条命令。三行依次用于首次安装、检查可用更新和仅更新本 Skill。运行前确认 Node.js 和 `npx` 可用。

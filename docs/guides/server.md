@@ -46,3 +46,5 @@ printf 'Authorization: Bearer %s\n' "$ITB_API_TOKEN" |
 cargo build --release --locked
 ./target/release/itb serve --help
 ```
+
+在 Unix 上用 `make test-integration` 构建并验证服务。测试会在回环地址检查 HTTP 操作、并发和资源限制。已有可信的候选程序时，用 `make test-contracts ITB_RUST=/absolute/path/to/itb` 跳过构建。保留文件名 `itb`，以便核对帮助文本。依赖和测试范围见[验证与发布](../agents/testing.md)。

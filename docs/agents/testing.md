@@ -2,11 +2,15 @@
 
 ## 本地短测
 
-1. 在仓库根目录运行 `make check`。它检查格式、Clippy 和发布辅助脚本。
-2. 运行 `make test` 和 `make test-release`。默认跳过独立性能测试及真实对象存储。
-3. 在 Unix 上准备 Python 3.12 或更高版本、Pillow 和 OpenSSL。运行 `make test-integration`。它构建程序，使用临时目录和回环端口检查终端、静图、动画、压缩、HTTP、S3、TLS 和 Skill。勿禁用 Python 断言。
+1. 在仓库根目录运行 `make setup`。首次准备环境时参见[构建与打包](build.md)。运行 `make check` 检查格式和 Clippy。
+2. 准备 Python 3.12 或更高版本。`make test` 先运行发布和归档脚本测试，再运行 Rust 调试测试。可用 `make test-scripts` 单独验证脚本。`make test-release` 运行 Rust 优化测试。默认跳过独立性能测试及真实对象存储。
+3. 在 Unix 上准备 Pillow 和 OpenSSL。运行 `make test-integration`。它构建程序，使用临时目录和回环端口检查终端、静图、动画、压缩、HTTP、S3、TLS 和 Skill。勿禁用 Python 断言。
 4. 使用 `python3 scripts/verify-skill.py --tag vX.Y.Z --binary ./itb` 核对待发布标签、程序、变更日志及 Skill。此命令还使用 npx 检查隔离安装。离线时加 `--offline`，另行验证安装。
 5. 修改历史 WebP 核验工具后，按[工具说明](../../tools/webp-compat/README.md)单独测试。验证所有改动后运行 `git diff --check`。不要把原始业务文件、密钥和本机路径提交到仓库。
+
+`make ci` 依次运行 ci-install、check、test 和 test-integration。已有可信的候选程序时，用 `make test-contracts ITB_RUST=/absolute/path/to/itb` 对同一文件运行集成验证，跳过构建。此目标默认使用根目录的 `./itb`。保留文件名 `itb`，因为帮助文本快照包含程序名。
+
+`make coverage` 运行脚本测试和带 LLVM 插桩的 Rust 调试测试。仅在报告含源码记录时写入 `coverage.lcov`。失败时不要上传旧报告。发行构建单独执行，不复用插桩程序。
 
 仅运行单项用例时可使用 `cargo test --locked --test cli options_and_errors`。
 内存内核短测使用 `ITB_KERNEL_FULL=0`，将 `ITB_KERNEL_CSV` 指向新的输出文件后运行 `cargo test --release --locked --test kernel -- --ignored`。长测须事先取得同意。

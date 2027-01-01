@@ -25,8 +25,9 @@
 
 ## 验证与交付
 
-- `make check` 检查格式、Clippy 和发布脚本。`make test` 与 `make test-release` 分别运行调试和优化测试。
-- `make build` 在根目录生成 `itb`。`make test-integration` 运行本地 CLI、协议和 Skill 验证。真实存储另行在专用桶验证。
+- `make setup` 准备开发依赖。`make ci-install` 按锁文件获取依赖。`make check` 只检查格式和 Clippy。
+- `make test` 运行发布脚本测试和 Rust 调试测试。`make test-release` 运行优化测试。`make coverage` 生成 LCOV 报告。
+- `make build` 在根目录生成 `itb`。`make test-integration` 构建并验证本地 CLI、协议和 Skill。已有候选程序时，按[验证与发布](docs/agents/testing.md)运行 `make test-contracts`。真实存储另行在专用桶验证。
 - 脚本按 `schema_version` 判断版本。修改任何输出字段前评估兼容性，并在 [CHANGELOG](CHANGELOG.md) 记录。
 
 ## 文档

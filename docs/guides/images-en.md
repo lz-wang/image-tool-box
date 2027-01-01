@@ -26,9 +26,17 @@ v0.13.0 changes the CLI. Use this table to migrate scripts. HTTP v1 keeps its or
 - Specify the destination with `-o FILE` or `--output FILE`. The extension selects the format. Existing targets fail by default. Use `--if-exists replace` only to replace another writable regular file. On Windows, close applications that use it first.
 - Outputs must differ from inputs, watermarks and fonts. Hard-link aliases and symlink targets fail. The program stages and checks output in the destination directory. Only `compress --in-place` can replace its input.
 
+### Terminal output
+
+By default, stdout shows the operation status and labeled values. Long paths wrap at the terminal width. Narrow screens retain the full path. Pipes and redirected files keep the selected format without terminal wrapping.
+
+- `--color auto` checks stdout and stderr separately for a terminal. Setting `NO_COLOR` or `TERM=dumb` disables automatic color. Use `--color always` to force color or `--color never` to disable it.
+- In normal mode, diagnostics and `--verbose` messages go to stderr. Slow operations can show progress on an interactive stderr. Use `--no-progress` to suppress progress.
+- `--quiet` suppresses success reports for completed writes. Queries still return results. Do not combine `--quiet` with `--verbose`.
+
 ### Machine output
 
-`--json` writes one JSON object to stdout. Paths must support UTF-8. Only `inspect` and `s3 list` accept `--plain`. Do not combine it with `--json`. Choose either `--quiet` or `--verbose`. Use `--no-progress` to suppress progress. `--color auto|always|never` controls terminal colors.
+`--json` writes one JSON object to stdout, including on operation errors. JSON contains no color codes or progress messages. Capture stdout and stderr separately. Paths must support UTF-8. Only `inspect` and `s3 list` accept `--plain`. Do not combine it with `--json`.
 
 Check the exit code, then read `schema_version`. Ordinary transforms use `itb.<command>.v1`, such as `itb.resize.v1`. Successful reports include `input`, `output`, `encoder`, `width`, `height` and `elapsed_ms`.
 

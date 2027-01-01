@@ -34,14 +34,18 @@ itb --version
 
 也可从 [GitHub Releases](https://github.com/lz-wang/image-tool-box/releases) 下载 amd64 或 arm64 发行包及同名 `.sha256`。核对摘要后解压到新目录。macOS、Linux 使用 `.tar.gz`，Windows 使用 `.zip`。将 `itb` 或 `itb.exe` 所在目录加入 PATH。发行包含 shell 补全文件。压缩与条码识别直接在进程内执行，无需额外安装编解码工具。Linux 发行版使用静态链接的 musl。
 
-从源码构建时使用 Rust 1.101 或更高版本。详见[构建与打包](docs/agents/build.md)。`make build` 在根目录生成 `itb`。也可直接用 Cargo。
+从源码构建需要 Rust 1.101 或更高版本。`make build` 在仓库根目录生成 `itb`。也可直接用 Cargo。
 
 ```sh
 cargo build --release --locked
 ./target/release/itb --help
 ```
 
+开发时先运行 `make setup` 准备锁定依赖并检查工具。用 `make check` 检查格式和 Clippy，用 `make test` 运行测试。其他入口和覆盖率依赖见[构建与打包](docs/agents/build.md)。
+
 ## 快速使用
+
+默认在 stdout 显示键值摘要。脚本请显式使用 `--json`，检查退出码并单独保留 stderr。管道和重定向不会自动切换到 JSON。详见[终端与脚本输出](docs/guides/images.md#cli)。
 
 在含示例输入的目录执行各条命令。新输出使用未占用的文件名。只有 `compress --in-place` 可以替换输入。
 

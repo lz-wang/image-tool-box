@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- 新增 `make setup`、`make ci-install` 和 `make coverage`。发布脚本测试从 `make check` 移至 `make test`，也可用 `make test-scripts` 单独运行。自动化流程如只调用 `make check`，需另加测试步骤。
+- 本地与 CI 共用 `make test-contracts`，可直接验证已构建的候选程序。补充终端输出、颜色和脚本诊断说明。
+
 ## [v0.13.0] - 2027-01-01
 
 **升级前请迁移脚本。** v0.13.0 将 Image Tool Box 全量切换到 Rust。CLI 的部分命令、参数、输出策略和 JSON 结构发生变化。参见[迁移说明](https://github.com/lz-wang/image-tool-box/blob/v0.13.0/README.md)和[脚本迁移表](https://github.com/lz-wang/image-tool-box/blob/v0.13.0/docs/guides/images.md#cli)。

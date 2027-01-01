@@ -129,8 +129,11 @@ def presentation():
     assert b"\x1b" in invoke(*args, "--color", "always").stdout
     assert b"\x1b" not in invoke(*args).stdout
     assert b"itb v" in invoke(*args, "--verbose").stderr
+    # Quiet suppresses write reports, not query results.
+    assert invoke(*args, "--quiet").stdout == invoke(*args).stdout
     long_name = "组图" * 28 + "e\u0301🌁.png"
     Path(long_name).write_bytes(Path(NAME).read_bytes())
+    assert long_name.encode() in invoke("inspect", long_name, "--no-hash").stdout
     assert long_name in terminal(20, "inspect", long_name, "--no-hash").replace(
         "\n  ", ""
     )

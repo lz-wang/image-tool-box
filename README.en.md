@@ -34,14 +34,18 @@ itb --version
 
 [GitHub Releases](https://github.com/lz-wang/image-tool-box/releases) provides amd64 and arm64 packages for macOS and Linux (`.tar.gz`) and Windows (`.zip`). Check the matching `.sha256` file. Extract the archive into a new directory. Add the directory with `itb` or `itb.exe` to PATH. The packages include shell completions. Compression and barcode detection run inside the executable. Linux releases use static musl linking.
 
-Use Rust 1.101 or later for source builds. See [Build and packaging (Chinese)](docs/agents/build.md). `make build` creates `itb` in the repository root. You can also use Cargo.
+Use Rust 1.101 or later for source builds. `make build` creates `itb` in the repository root. You can also use Cargo.
 
 ```sh
 cargo build --release --locked
 ./target/release/itb --help
 ```
 
+For development, run `make setup` to fetch locked dependencies and check the tools. Use `make check` for formatting and Clippy checks. Run `make test` for tests. See [Build and packaging (Chinese)](docs/agents/build.md) for other targets and coverage requirements.
+
 ## Quick start
+
+By default, stdout shows a human-readable summary with labeled values. In scripts, request `--json`, check the exit code and capture stderr separately. Pipes and redirection do not select JSON. See [Terminal and script output](docs/guides/images-en.md#cli).
 
 Run these examples in a directory with the required inputs. Choose new output paths. Only `compress --in-place` can replace its input.
 

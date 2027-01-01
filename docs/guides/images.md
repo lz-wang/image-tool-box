@@ -26,9 +26,17 @@ v0.13.0 重新设计了 CLI。下表用于迁移脚本。HTTP v1 仍保留原表
 - 用 `-o FILE` 或 `--output FILE` 指定目标，扩展名决定输出格式。默认拒绝覆盖。替换其他可写普通文件须显式使用 `--if-exists replace`。Windows 上先关闭占用目标的应用。
 - 输出不得与输入、水印或字体文件相同。硬链接别名和符号链接目标也会遭到拒绝。提交前先在目标目录暂存并验证。仅 `compress --in-place` 可原地替换。
 
+### 终端输出
+
+默认报告在 stdout 显示操作状态和键值摘要。长路径会按终端宽度换行，窄屏也保留完整路径。管道和文件重定向保留原格式，不按终端宽度折行。
+
+- `--color auto` 分别判断 stdout 和 stderr 是否连接终端。设置 `NO_COLOR` 或 `TERM=dumb` 会关闭自动着色。`--color always` 强制着色，`--color never` 关闭着色。
+- 普通模式下，错误诊断和 `--verbose` 信息写到 stderr。耗时操作可在交互终端的 stderr 显示进度。`--no-progress` 关闭进度。
+- `--quiet` 抑制已写入操作的成功报告，仍可读取查询结果。不能与 `--verbose` 同用。
+
 ### 机器可读输出
 
-`--json` 在 stdout 写入一个 JSON 对象。路径需可用 UTF-8 表示。`--plain` 仅供 `inspect` 和 `s3 list` 使用，不能与 `--json` 组合。`--quiet` 和 `--verbose` 互斥。`--no-progress` 关闭进度。`--color auto|always|never` 控制终端颜色。
+`--json` 在 stdout 写入单个 JSON 对象。业务错误也使用 stdout。颜色和进度不会混入 JSON。脚本应分别读取 stdout 和 stderr。路径需可用 UTF-8 表示。`--plain` 仅供 `inspect` 和 `s3 list` 使用，不能与 `--json` 组合。
 
 检查退出码，再按 `schema_version` 分流。普通变换使用 `itb.<命令>.v1`，例如 `itb.resize.v1`。成功报告包含 `input`、`output`、`encoder`、`width`、`height` 和 `elapsed_ms`。
 

@@ -46,3 +46,5 @@ See [Build and packaging (Chinese)](../agents/build.md) for prerequisites and pa
 cargo build --release --locked
 ./target/release/itb serve --help
 ```
+
+On Unix, run `make test-integration` to build and test the server. The tests check HTTP operations, concurrency and resource limits on loopback. To test an existing trusted binary, run `make test-contracts ITB_RUST=/absolute/path/to/itb`. Keep the filename `itb` for the help text check. See [Verification and release (Chinese)](../agents/testing.md) for prerequisites and test coverage.

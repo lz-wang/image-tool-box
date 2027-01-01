@@ -4,6 +4,14 @@
 
 ## 本机
 
+运行 `make help` 查看目标。开发环境需安装 Rust、rustfmt 和 Clippy。使用 rustup 时，可用 `rustup component add rustfmt clippy` 补齐组件。
+
+- `make ci-install` 执行 `cargo fetch --locked`，按 Cargo.lock 下载依赖。锁文件缺失或需要更新时，命令失败。
+- `make setup` 先执行 `make ci-install`，再核对 rustfmt 和 Clippy 能否运行。此目标不安装系统工具、Python 包或 Rust 组件。
+- `make version` 从当前 Cargo 包读取版本。`make fmt` 修改源码格式，`make check` 只检查格式和 Clippy。
+
+直接使用 Cargo 构建时，在仓库根目录执行以下命令。
+
 ```sh
 cargo build --release --locked
 ./target/release/itb --version
@@ -11,6 +19,8 @@ cargo build --release --locked
 
 `make build` 另在根目录生成 `./itb`。Windows 可直接运行 Cargo，产物为 `target\release\itb.exe`。
 [build.rs](../../build.rs) 在 Cargo 的 OUT_DIR 中生成 Bash、Zsh、Fish 和 PowerShell 补全。
+
+运行 `make ci` 前先准备[本地测试依赖](testing.md)。`make coverage` 另需 Bash、jq 和当前工具链的 LLVM 工具。使用 rustup 时，运行 `rustup component add llvm-tools-preview`。报告写到仓库根目录的 `coverage.lcov`。`make clean` 会清理 Cargo 产物、根目录构建副本和该报告。
 
 ## 本地六平台打包
 
